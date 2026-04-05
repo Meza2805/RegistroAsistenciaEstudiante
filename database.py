@@ -130,8 +130,37 @@ def inicializar_db(recrear=False):
         UNIQUE(nombre_turno, hora_inicio, hora_fin)
     )''')
 
-    # --- SEMILLAS (DATA INICIAL) ---
-    # CORRECCIÓN AQUÍ: Cambiado 'dummy' por 'descripcion'
+    # --- TABLA: ESTUDIANTES (Datos Personales Únicos) ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS Estudiantes (
+        id_estudiante INTEGER PRIMARY KEY AUTOINCREMENT,
+        dni TEXT UNIQUE NOT NULL, 
+        nombres TEXT NOT NULL,
+        apellidos TEXT NOT NULL,
+        fecha_nacimiento TEXT,
+        direccion TEXT,
+        telefono TEXT,
+        estado INTEGER DEFAULT 1,
+        usuario_crea INTEGER,
+        fecha_creacion TEXT,
+        usuario_modifica INTEGER,
+        fecha_modificacion TEXT,
+        FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario)
+    )''')
+
+    # --- TABLA: ESTUDIANTE_CENTROS (Carnets específicos por Centro) ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS EstudianteCentros (
+        id_est_centro INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_estudiante INTEGER,
+        id_centro INTEGER,
+        num_carnet TEXT NOT NULL,
+        fecha_registro TEXT,
+        estado INTEGER DEFAULT 1,
+        FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante),
+        FOREIGN KEY (id_centro) REFERENCES Centros(id_centro),
+        UNIQUE(id_centro, num_carnet) 
+    )''')
+
+    # --- SEMILLAS ---
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Admin', 'Acceso total')")
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Docente', 'Gestión de asistencia')")
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Creador', 'Nivel máximo de acceso al sistema')")
@@ -392,6 +421,33 @@ def verificar_duplicado_turno(nom, ini, fin, excluir_id=None):
     res = cursor.fetchone()[0] > 0
     conn.close()
     return res
+
+# --- CRUD ESTUDIANTES ---
+
+def insertar_estudiante(dni, nom, ape, fecha_nac, dir, tel, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('''INSERT INTO Estudiantes (dni, nombres, apellidos, fecha_nacimiento, direccion, telefono, usuario_crea, fecha_creacion)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)''', (dni, nom, ape, fecha_nac, dir, tel, id_usuario, ahora))
+    id_est = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return id_est
+
+def asignar_carnet_centro(id_estudiante, id_centro, num_carnet):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''INSERT INTO EstudianteCentros (id_estudiante, id_centro, num_carnet, fecha_registro)
+                          VALUES (?, ?, ?, ?)''', (id_estudiante, id_centro, num_carnet, ahora))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+    return True
 
 # =============================================================================
 # CONTROL DE EJECUCIÓN
