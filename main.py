@@ -1,43 +1,43 @@
 import tkinter as tk
-from tkinter import ttk, messagebox # Agregamos messagebox
+from tkinter import ttk, messagebox
 import os 
 from database import inicializar_db
 from views.home_view import HomeView
 from views.login_view import LoginView
 from views.configuracion_view import ConfiguracionView
+# 1. Importamos la nueva vista de Estudiantes
+from views.estudiantes_view import EstudiantesView
 
 class AppAsistencia:
     def __init__(self, root):
-        # 1. Inicialización de base de datos
+        # Inicialización de base de datos (Sin borrar datos, solo asegura tablas)
         inicializar_db()
         
         self.root = root
-        self.root.title("SPAE - Tafael Teach Edition")
+        self.root.title("SPAE - Rafael Teach Edition")
         
         # --- PROTOCOLO DE CIERRE ---
-        # Interceptamos el botón "X" de la ventana principal
         self.root.protocol("WM_DELETE_WINDOW", self.confirmar_salida)
         
-        # --- CONFIGURACIÓN DEL ICONO PNG ---
+        # --- CONFIGURACIÓN DEL ICONO ---
         ruta_icono = os.path.join(os.path.dirname(__file__), 'assets', 'asistencia.png')
-        
         try:
             self.icono_app = tk.PhotoImage(file=ruta_icono)
             self.root.wm_iconphoto(True, self.icono_app)
         except Exception as e:
-            print(f"Error: No se encontró el icono: {e}")
+            print(f"Aviso: No se cargó el icono: {e}")
         
         # --- CONFIGURACIÓN DE GEOMETRÍA ---
         self.root.minsize(1024, 720) 
         self.root.state('zoomed')
         self.root.configure(bg="#f1f2f6") 
 
-        # --- 2. Variables de Sesión ---
+        # --- Variables de Sesión ---
         self.usuario_id = None
         self.usuario_nombre = None
         self.docente_actual = "" 
 
-        # --- 3. Lanzar el Login ---
+        # --- Lanzar el Login ---
         self.root.withdraw()
         self.mostrar_login()
 
@@ -46,10 +46,9 @@ class AppAsistencia:
     # =========================================================================
 
     def confirmar_salida(self):
-        """Muestra un cuadro de diálogo antes de cerrar la aplicación"""
         valor = messagebox.askquestion("Salir", "¿Está seguro que desea cerrar el sistema SPAE?", icon='warning')
         if valor == 'yes':
-            self.root.destroy() # Cierra la aplicación de forma segura
+            self.root.destroy()
 
     def mostrar_login(self):
         self.login_window = LoginView(self.root, self.login_exitoso)
@@ -113,9 +112,11 @@ class AppAsistencia:
         self.switch_tab("home")
 
     def switch_tab(self, key):
+        """Manejador de cambio de pestañas"""
         if self.current_tab in self.buttons:
             self.buttons[self.current_tab].configure(fg="#95a5a6", bg="#1e272e")
 
+        # Limpiar el área de contenido
         for widget in self.content_area.winfo_children():
             widget.destroy()
 
@@ -123,12 +124,20 @@ class AppAsistencia:
         if key in self.buttons:
             self.buttons[key].configure(fg="white", bg="#2f3640")
 
+        # --- LÓGICA DE CARGA DE VISTAS ---
         if key == "home":
             view = HomeView(self.content_area, self.docente_actual)
             view.pack(expand=True, fill="both")
+        
         elif key == "config":
             view = ConfiguracionView(self.content_area, self.usuario_id)
             view.pack(expand=True, fill="both")
+        
+        # 2. Renderizamos la nueva vista de Estudiantes
+        elif key == "estudiantes":
+            view = EstudiantesView(self.content_area, self.usuario_id)
+            view.pack(expand=True, fill="both")
+            
         else:
             msg_frame = tk.Frame(self.content_area, bg="#f1f2f6")
             msg_frame.pack(expand=True)

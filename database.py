@@ -130,7 +130,7 @@ def inicializar_db(recrear=False):
         UNIQUE(nombre_turno, hora_inicio, hora_fin)
     )''')
 
-    # --- TABLA: ESTUDIANTES (Datos Personales Únicos) ---
+    # --- TABLA: ESTUDIANTES (Datos Maestros) ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS Estudiantes (
         id_estudiante INTEGER PRIMARY KEY AUTOINCREMENT,
         dni TEXT UNIQUE NOT NULL, 
@@ -147,7 +147,7 @@ def inicializar_db(recrear=False):
         FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario)
     )''')
 
-    # --- TABLA: ESTUDIANTE_CENTROS (Carnets específicos por Centro) ---
+    # --- TABLA: ESTUDIANTE_CENTROS (Carnets por Centro) ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS EstudianteCentros (
         id_est_centro INTEGER PRIMARY KEY AUTOINCREMENT,
         id_estudiante INTEGER,
@@ -424,6 +424,18 @@ def verificar_duplicado_turno(nom, ini, fin, excluir_id=None):
 
 # --- CRUD ESTUDIANTES ---
 
+def obtener_todos_estudiantes():
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT e.id_estudiante, e.dni, e.nombres, e.apellidos, e.telefono, e.estado,
+                             e.fecha_creacion, u1.username, e.fecha_modificacion, u2.username, e.direccion
+                      FROM Estudiantes e
+                      LEFT JOIN Usuarios u1 ON e.usuario_crea = u1.id_usuario
+                      LEFT JOIN Usuarios u2 ON e.usuario_modifica = u2.id_usuario''')
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
 def insertar_estudiante(dni, nom, ape, fecha_nac, dir, tel, id_usuario):
     conn = obtener_conexion()
     cursor = conn.cursor()
@@ -434,6 +446,32 @@ def insertar_estudiante(dni, nom, ape, fecha_nac, dir, tel, id_usuario):
     conn.commit()
     conn.close()
     return id_est
+
+def actualizar_estudiante(id_est, dni, nom, ape, dir, tel, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('''UPDATE Estudiantes 
+                      SET dni=?, nombres=?, apellidos=?, direccion=?, telefono=?, usuario_modifica=?, fecha_modificacion=?
+                      WHERE id_estudiante=?''', (dni, nom, ape, dir, tel, id_usuario, ahora, id_est))
+    conn.commit()
+    conn.close()
+
+def desactivar_estudiante(id_est, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Estudiantes SET estado=0, usuario_modifica=?, fecha_modificacion=? WHERE id_estudiante=?', (id_usuario, ahora, id_est))
+    conn.commit()
+    conn.close()
+
+def activar_estudiante(id_est, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Estudiantes SET estado=1, usuario_modifica=?, fecha_modificacion=? WHERE id_estudiante=?', (id_usuario, ahora, id_est))
+    conn.commit()
+    conn.close()
 
 def asignar_carnet_centro(id_estudiante, id_centro, num_carnet):
     conn = obtener_conexion()
