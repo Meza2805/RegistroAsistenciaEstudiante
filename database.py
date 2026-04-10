@@ -486,7 +486,37 @@ def asignar_carnet_centro(id_estudiante, id_centro, num_carnet):
     finally:
         conn.close()
     return True
+def obtener_todos_carnets():
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT ec.id_est_centro, e.dni, e.nombres, e.apellidos, c.nombre_centro, ec.num_carnet, ec.estado, e.id_estudiante, c.id_centro
+                      FROM EstudianteCentros ec
+                      JOIN Estudiantes e ON ec.id_estudiante = e.id_estudiante
+                      JOIN Centros c ON ec.id_centro = c.id_centro''')
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
 
+def actualizar_carnet_centro(id_ec, id_centro, num_carnet):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    try:
+        cursor.execute('''UPDATE EstudianteCentros 
+                          SET id_centro=?, num_carnet=? 
+                          WHERE id_est_centro=?''', (id_centro, num_carnet, id_ec))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False # Falla si el carnet ya existe en ese centro
+    finally:
+        conn.close()
+
+def desactivar_carnet_centro(id_ec):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('UPDATE EstudianteCentros SET estado=0 WHERE id_est_centro=?', (id_ec,))
+    conn.commit()
+    conn.close()
 # =============================================================================
 # CONTROL DE EJECUCIÓN
 # =============================================================================

@@ -34,7 +34,7 @@ class EstudiantesView(tk.Frame):
 
         self.menu_options = [
             ("Registro Maestro", "registro", "📝", self.mostrar_registro_maestro),
-            ("Asignación de Carnets", "carnets", "🪪", lambda: self.mostrar_proximamente("Asignación de Carnets")),
+            ("Asignación de Carnets", "carnets", "🪪", self.mostrar_asignacion_carnets),
             ("Historial / Bajas", "historial", "📂", lambda: self.mostrar_proximamente("Historial"))
         ]
 
@@ -84,6 +84,12 @@ class EstudiantesView(tk.Frame):
         self.actualizar_estilo_botones("registro")
         self.limpiar_area()
         view = RegistroEstudianteFrame(self.work_area, self.usuario_id)
+        view.pack(expand=True, fill="both")
+    
+    def mostrar_asignacion_carnets(self):
+        self.actualizar_estilo_botones("carnets")
+        self.limpiar_area()
+        view = AsignacionCarnetsFrame(self.work_area, self.usuario_id)
         view.pack(expand=True, fill="both")
 
     def mostrar_proximamente(self, modulo):
@@ -396,4 +402,236 @@ class RegistroEstudianteFrame(tk.Frame):
         self.ent_p_apellido.delete(0, tk.END); self.ent_s_apellido.delete(0, tk.END)
         self.ent_tel.delete(0, tk.END); self.txt_dir.delete("1.0", tk.END)
         self.btn_save.config(text="GUARDAR ESTUDIANTE", bg="#27ae60")
+        self.btn_cancel.pack_forget()
+
+# =============================================================================
+# SUB-VISTA: ASIGNACIÓN DE CARNETS
+# =============================================================================
+
+class AsignacionCarnetsFrame(tk.Frame):
+    def __init__(self, parent, usuario_id):
+        super().__init__(parent, bg="#f5f6fa")
+        self.usuario_id = usuario_id
+        self.edit_id = None
+        self.dict_estudiantes = {} # Para mapear "DNI - Nombre" -> ID
+        self.dict_centros = {}     # Para mapear "Nombre Centro" -> ID
+        self.setup_ui()
+
+    def setup_ui(self):
+        # HEADER
+        header = tk.Frame(self, bg="white", height=60)
+        header.pack(fill="x", side="top")
+        header.pack_propagate(False)
+        tk.Label(header, text="🪪 Asignación de Carnets por Sede", 
+                 bg="white", font=("Segoe UI", 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
+
+        self.body = tk.Frame(self, bg="#f5f6fa")
+        self.body.pack(expand=True, fill="both", padx=20, pady=20)
+
+        # --- PANEL IZQUIERDO (FORMULARIO FIJO 380px) ---
+        self.form_frame = tk.Frame(self.body, bg="white", width=380, highlightbackground="#dcdde1", highlightthickness=1)
+        self.form_frame.pack_propagate(False)
+        self.form_frame.pack(side="left", fill="y", padx=(0, 15))
+
+        top_bar_form = tk.Frame(self.form_frame, bg="white")
+        top_bar_form.pack(fill="x", padx=15, pady=15)
+        
+        tk.Label(top_bar_form, text="Vincular Estudiante", bg="white", font=("Segoe UI", 12, "bold"), fg="#34495e").pack(side="left")
+        btn_close_panel = tk.Button(top_bar_form, text="✖", fg="#e74c3c", bg="white", font=("Segoe UI", 10, "bold"), 
+                                    relief="flat", cursor="hand2", command=self.ocultar_formulario)
+        btn_close_panel.pack(side="right")
+
+        container = tk.Frame(self.form_frame, bg="white")
+        container.pack(fill="both", expand=True, padx=20, pady=(10, 0))
+
+        # Selector de Estudiante
+        tk.Label(container, text="Seleccionar Estudiante *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        self.cb_estudiante = ttk.Combobox(container, state="readonly", font=("Segoe UI", 10))
+        self.cb_estudiante.pack(fill="x", pady=(2, 15), ipady=3)
+
+        # Selector de Centro/Sede
+        tk.Label(container, text="Sede / Centro Educativo *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        self.cb_centro = ttk.Combobox(container, state="readonly", font=("Segoe UI", 10))
+        self.cb_centro.pack(fill="x", pady=(2, 15), ipady=3)
+
+        # Número de Carnet
+        tk.Label(container, text="Número de Carnet *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        self.ent_carnet = tk.Entry(container, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        self.ent_carnet.pack(fill="x", pady=(2, 20), ipady=3)
+
+        # Botones Fijos
+        botones_frame = tk.Frame(self.form_frame, bg="white")
+        botones_frame.pack(fill="x", side="bottom", padx=20, pady=15)
+
+        self.btn_save = tk.Button(botones_frame, text="ASIGNAR CARNET", bg="#27ae60", fg="white", 
+                                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", command=self.guardar_datos)
+        self.btn_save.pack(fill="x", pady=2)
+
+        self.btn_cancel = tk.Button(botones_frame, text="CANCELAR", bg="#95a5a6", fg="white", 
+                                    font=("Segoe UI", 10), relief="flat", cursor="hand2", command=self.limpiar_formulario)
+        self.btn_cancel.pack(fill="x", pady=2)
+        self.btn_cancel.pack_forget()
+
+        # --- PANEL DERECHO (TABLA RESPONSIVA) ---
+        self.table_frame = tk.Frame(self.body, bg="white", highlightbackground="#dcdde1", highlightthickness=1)
+        self.table_frame.pack(side="left", expand=True, fill="both")
+
+        toolbar = tk.Frame(self.table_frame, bg="white")
+        toolbar.pack(fill="x", padx=15, pady=15)
+
+        self.btn_mostrar_form = tk.Button(toolbar, text="➕ Nueva Asignación", bg="#3498db", fg="white", 
+                                          font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", 
+                                          command=self.mostrar_formulario)
+        self.btn_mostrar_form.pack(side="left")
+        self.btn_mostrar_form.pack_forget() 
+
+        search_frame = tk.Frame(toolbar, bg="white")
+        search_frame.pack(side="right")
+        tk.Label(search_frame, text="🔍 Buscar:", bg="white", font=("Segoe UI", 10, "bold")).pack(side="left", padx=5)
+        self.ent_buscar = tk.Entry(search_frame, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1, width=30)
+        self.ent_buscar.pack(side="left", ipady=3)
+        self.ent_buscar.bind("<KeyRelease>", self.filtrar_tabla)
+
+        columnas = ("ID_EC", "DNI", "Estudiante", "Sede", "Carnet", "Estado", "ID_EST", "ID_CEN")
+        display_cols = ["DNI", "Estudiante", "Sede", "Carnet", "Estado"]
+        self.tabla = ttk.Treeview(self.table_frame, columns=columnas, show="headings", displaycolumns=display_cols)
+        
+        titulos = {"DNI": "DNI", "Estudiante": "ESTUDIANTE", "Sede": "SEDE / CENTRO", "Carnet": "CARNET", "Estado": "ESTADO"}
+        for col in display_cols:
+            self.tabla.heading(col, text=titulos.get(col))
+            self.tabla.column(col, width=120, anchor="w" if col in ["Estudiante", "Sede"] else "center")
+        
+        scroll_y = ttk.Scrollbar(self.table_frame, orient="vertical", command=self.tabla.yview)
+        self.tabla.configure(yscrollcommand=scroll_y.set)
+        scroll_y.pack(side="right", fill="y")
+        self.tabla.pack(expand=True, fill="both", padx=15)
+
+        actions = tk.Frame(self.table_frame, bg="white")
+        actions.pack(fill="x", side="bottom", pady=(10, 20), padx=15)
+        tk.Button(actions, text="✏️ EDITAR CARNET", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"),
+                  relief="flat", padx=20, pady=8, command=self.preparar_edicion).pack(side="left", padx=(0, 10))
+
+        # Iniciar Carga de datos
+        self.cargar_combos()
+        self.cargar_datos()
+
+    # --- MÉTODOS DE UX Y CARGA ---
+    def mostrar_formulario(self):
+        self.form_frame.pack(side="left", fill="y", padx=(0, 15), before=self.table_frame)
+        self.btn_mostrar_form.pack_forget()
+
+    def ocultar_formulario(self):
+        self.form_frame.pack_forget()
+        self.btn_mostrar_form.pack(side="left")
+
+    def cargar_combos(self):
+        """Llena los selectores y crea diccionarios para recuperar los IDs reales"""
+        # 1. Estudiantes
+        self.dict_estudiantes.clear()
+        lista_est = []
+        for e in database.obtener_todos_estudiantes():
+            if e[5] == 1: # Solo estudiantes ACTIVOS
+                # Mostrar DNI con formato visual si es cédula
+                dni_vis = f"{e[1][:3]}-{e[1][3:9]}-{e[1][9:]}" if len(e[1])==14 and e[1][-1].isalpha() else e[1]
+                texto_combo = f"{dni_vis} | {e[2]} {e[3]}"
+                self.dict_estudiantes[texto_combo] = e[0] # ID
+                lista_est.append(texto_combo)
+        self.cb_estudiante['values'] = lista_est
+
+        # 2. Centros
+        self.dict_centros.clear()
+        lista_cen = []
+        for c in database.obtener_todos_centros():
+            if c[3] == 1: # Solo centros ACTIVOS
+                texto_combo = c[1]
+                self.dict_centros[texto_combo] = c[0] # ID
+                lista_cen.append(texto_combo)
+        self.cb_centro['values'] = lista_cen
+
+    def cargar_datos(self, filtro=""):
+        for item in self.tabla.get_children(): self.tabla.delete(item)
+        filtro = filtro.upper()
+        try:
+            for fila in database.obtener_todos_carnets():
+                # fila = (id_ec, dni, nombres, apellidos, centro, carnet, estado, id_est, id_cen)
+                dni_vis = f"{fila[1][:3]}-{fila[1][3:9]}-{fila[1][9:]}" if len(fila[1])==14 and fila[1][-1].isalpha() else fila[1]
+                estudiante_nombre = f"{fila[2]} {fila[3]}"
+                estado_txt = "ACTIVO" if fila[6] == 1 else "DESACTIVADO"
+                
+                cadena_busqueda = f"{dni_vis} {estudiante_nombre} {fila[4]} {fila[5]}".upper()
+                if filtro in cadena_busqueda:
+                    # Insertamos respetando las columnas invisibles para edición
+                    self.tabla.insert("", tk.END, values=(
+                        fila[0], dni_vis, estudiante_nombre, fila[4], fila[5], estado_txt, fila[7], fila[8]
+                    ))
+        except Exception as e: print("Error cargando carnets:", e)
+
+    def filtrar_tabla(self, event):
+        self.cargar_datos(self.ent_buscar.get().strip())
+
+    # --- CRUD ---
+    def guardar_datos(self):
+        sel_est = self.cb_estudiante.get()
+        sel_cen = self.cb_centro.get()
+        carnet = self.ent_carnet.get().strip().upper()
+
+        if not sel_est or not sel_cen or not carnet:
+            messagebox.showwarning("Atención", "Todos los campos son obligatorios.")
+            return
+
+        id_estudiante = self.dict_estudiantes.get(sel_est)
+        id_centro = self.dict_centros.get(sel_cen)
+
+        try:
+            if self.edit_id is None:
+                exito = database.asignar_carnet_centro(id_estudiante, id_centro, carnet)
+                if exito:
+                    messagebox.showinfo("Éxito", "Carnet asignado correctamente.")
+                else:
+                    messagebox.showerror("Error", f"El carnet '{carnet}' ya está en uso en esta Sede.")
+                    return
+            else:
+                # Al editar, bloqueamos el cambio de estudiante (la integridad indica que un registro es de una persona)
+                exito = database.actualizar_carnet_centro(self.edit_id, id_centro, carnet)
+                if exito:
+                    messagebox.showinfo("Éxito", "Carnet actualizado.")
+                else:
+                    messagebox.showerror("Error", "Este carnet ya existe en la sede.")
+                    return
+
+            self.limpiar_formulario()
+            self.cargar_datos()
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def preparar_edicion(self):
+        sel = self.tabla.selection()
+        if not sel: 
+            messagebox.showwarning("Atención", "Seleccione un carnet de la tabla."); return
+        
+        v = self.tabla.item(sel)['values']
+        self.edit_id = v[0] # ID EstudianteCentros
+        
+        self.mostrar_formulario()
+        self.btn_cancel.pack(fill="x", pady=2)
+        self.btn_save.config(text="ACTUALIZAR CARNET", bg="#f39c12")
+        
+        # Buscar en el diccionario el texto exacto para seleccionarlo en el combo
+        texto_estudiante = next((k for k, val in self.dict_estudiantes.items() if val == v[6]), "")
+        texto_centro = next((k for k, val in self.dict_centros.items() if val == v[7]), "")
+        
+        self.cb_estudiante.set(texto_estudiante)
+        self.cb_estudiante.config(state="disabled") # Bloqueamos cambiar de alumno al editar un carnet existente
+        
+        self.cb_centro.set(texto_centro)
+        self.ent_carnet.delete(0, tk.END)
+        self.ent_carnet.insert(0, v[4])
+
+    def limpiar_formulario(self):
+        self.edit_id = None
+        self.cb_estudiante.config(state="readonly")
+        self.cb_estudiante.set("")
+        self.cb_centro.set("")
+        self.ent_carnet.delete(0, tk.END)
+        self.btn_save.config(text="ASIGNAR CARNET", bg="#27ae60")
         self.btn_cancel.pack_forget()
