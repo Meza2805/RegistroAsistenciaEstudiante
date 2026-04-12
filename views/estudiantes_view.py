@@ -415,6 +415,7 @@ class AsignacionCarnetsFrame(tk.Frame):
         self.edit_id = None
         self.dict_estudiantes = {} # Para mapear "DNI - Nombre" -> ID
         self.dict_centros = {}     # Para mapear "Nombre Centro" -> ID
+        self.lista_estudiantes_completa = [] # NUEVO: Guarda la lista original para el Select2
         self.setup_ui()
 
     def setup_ui(self):
@@ -444,10 +445,12 @@ class AsignacionCarnetsFrame(tk.Frame):
         container = tk.Frame(self.form_frame, bg="white")
         container.pack(fill="both", expand=True, padx=20, pady=(10, 0))
 
-        # Selector de Estudiante
-        tk.Label(container, text="Seleccionar Estudiante *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.cb_estudiante = ttk.Combobox(container, state="readonly", font=("Segoe UI", 10))
+        # Selector de Estudiante (ESTILO SELECT2)
+        tk.Label(container, text="Buscar Estudiante (DNI o Nombre) *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        # MEJORA: Ya no es readonly. Permite escribir para buscar.
+        self.cb_estudiante = ttk.Combobox(container, font=("Segoe UI", 10))
         self.cb_estudiante.pack(fill="x", pady=(2, 15), ipady=3)
+        self.cb_estudiante.bind("<KeyRelease>", self.buscar_estudiante_select2) # Evento de búsqueda
 
         # Selector de Centro/Sede
         tk.Label(container, text="Sede / Centro Educativo *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
@@ -525,85 +528,154 @@ class AsignacionCarnetsFrame(tk.Frame):
         self.btn_mostrar_form.pack(side="left")
 
     def cargar_combos(self):
-        """Llena los selectores y crea diccionarios para recuperar los IDs reales"""
-        # 1. Estudiantes
-        self.dict_estudiantes.clear()
-        lista_est = []
-        for e in database.obtener_todos_estudiantes():
-            if e[5] == 1: # Solo estudiantes ACTIVOS
-                # Mostrar DNI con formato visual si es cédula
-                dni_vis = f"{e[1][:3]}-{e[1][3:9]}-{e[1][9:]}" if len(e[1])==14 and e[1][-1].isalpha() else e[1]
-                texto_combo = f"{dni_vis} | {e[2]} {e[3]}"
-                self.dict_estudiantes[texto_combo] = e[0] # ID
-                lista_est.append(texto_combo)
-        self.cb_estudiante['values'] = lista_est
+            """Llena los selectores, ordena alfabéticamente por nombre y crea diccionarios."""
+            # 1. Estudiantes
+            self.dict_estudiantes.clear()
+            self.lista_estudiantes_completa.clear()
+            
+            for e in database.obtener_todos_estudiantes():
+                if e[5] == 1: # Solo estudiantes ACTIVOS
+                    dni_vis = f"{e[1][:3]}-{e[1][3:9]}-{e[1][9:]}" if len(e[1])==14 and e[1][-1].isalpha() else e[1]
+                    texto_combo = f"{dni_vis} | {e[2]} {e[3]}"
+                    self.dict_estudiantes[texto_combo] = e[0] # ID
+                    self.lista_estudiantes_completa.append(texto_combo)
+            
+            # Ordenar alfabéticamente por los NOMBRES
+            self.lista_estudiantes_completa.sort(key=lambda x: x.split(" | ")[1])
+            self.cb_estudiante['values'] = self.lista_estudiantes_completa
 
-        # 2. Centros
-        self.dict_centros.clear()
-        lista_cen = []
-        for c in database.obtener_todos_centros():
-            if c[3] == 1: # Solo centros ACTIVOS
-                texto_combo = c[1]
-                self.dict_centros[texto_combo] = c[0] # ID
-                lista_cen.append(texto_combo)
-        self.cb_centro['values'] = lista_cen
+            # 2. Centros
+            self.dict_centros.clear()
+            lista_cen = []
+            for c in database.obtener_todos_centros():
+                if c[3] == 1: # Solo centros ACTIVOS
+                    # NUEVO: Concatenamos el código (c[1]) y el nombre completo (c[2])
+                    universidad = c[2] if c[2] else "Sin Nombre Registrado"
+                    texto_combo = f"{c[1]} | {universidad}"
+                    self.dict_centros[texto_combo] = c[0] # ID
+                    lista_cen.append(texto_combo)
+            
+            lista_cen.sort() # Ordenamos sedes alfabéticamente
+            self.cb_centro['values'] = lista_cen
 
     def cargar_datos(self, filtro=""):
         for item in self.tabla.get_children(): self.tabla.delete(item)
         filtro = filtro.upper()
         try:
             for fila in database.obtener_todos_carnets():
-                # fila = (id_ec, dni, nombres, apellidos, centro, carnet, estado, id_est, id_cen)
+                # fila = (0:id_ec, 1:dni, 2:nombres, 3:apellidos, 4:codigo_centro, 5:carnet, 6:estado, 7:id_est, 8:id_cen, 9:nombre_completo)
                 dni_vis = f"{fila[1][:3]}-{fila[1][3:9]}-{fila[1][9:]}" if len(fila[1])==14 and fila[1][-1].isalpha() else fila[1]
                 estudiante_nombre = f"{fila[2]} {fila[3]}"
                 estado_txt = "ACTIVO" if fila[6] == 1 else "DESACTIVADO"
                 
-                cadena_busqueda = f"{dni_vis} {estudiante_nombre} {fila[4]} {fila[5]}".upper()
+                # NUEVO: Mostrar "CÓDIGO | NOMBRE" también en la tabla
+                universidad = fila[9] if fila[9] else "Sin Nombre Registrado"
+                centro_completo = f"{fila[4]} | {universidad}"
+                
+                cadena_busqueda = f"{dni_vis} {estudiante_nombre} {centro_completo} {fila[5]}".upper()
                 if filtro in cadena_busqueda:
-                    # Insertamos respetando las columnas invisibles para edición
+                    # Insertamos respetando las columnas
                     self.tabla.insert("", tk.END, values=(
-                        fila[0], dni_vis, estudiante_nombre, fila[4], fila[5], estado_txt, fila[7], fila[8]
+                        fila[0], dni_vis, estudiante_nombre, centro_completo, fila[5], estado_txt, fila[7], fila[8]
                     ))
         except Exception as e: print("Error cargando carnets:", e)
+
+    def buscar_estudiante_select2(self, event):
+        """Filtra el Combobox con temporizador (Debounce) para evitar que se pegue la UI"""
+        # Teclas que no deben activar la búsqueda
+        teclas_ignoradas = ['Up', 'Down', 'Left', 'Right', 'Return', 'Escape', 'Tab', 'Shift_L', 'Shift_R', 'Caps_Lock']
+        if event.keysym in teclas_ignoradas:
+            return
+            
+        texto = self.cb_estudiante.get()
+        pos_cursor = self.cb_estudiante.index(tk.INSERT) # Guardamos dónde está escribiendo
+        
+        resultados = [] # <--- CORRECCIÓN: Inicializamos la variable aquí
+        
+        # 1. Filtrar la lista
+        if texto.strip() == "":
+            self.cb_estudiante['values'] = self.lista_estudiantes_completa
+        else:
+            resultados = [item for item in self.lista_estudiantes_completa if texto.upper() in item.upper()]
+            self.cb_estudiante['values'] = resultados
+            
+        # 2. TRUCO DE ESTABILIDAD WINDOWS: 
+        # Al inyectar nuevos 'values', Tkinter a veces borra el texto visible. Lo forzamos a quedarse:
+        self.cb_estudiante.set(texto)
+        self.cb_estudiante.icursor(pos_cursor)
+
+        # 3. EFECTO SELECT2 WEB (Debouncing):
+        # Si el usuario sigue tecleando, cancelamos la orden anterior de abrir la lista
+        if hasattr(self, '_timer_busqueda'):
+            self.after_cancel(self._timer_busqueda)
+        
+        # Programamos abrir la lista 150ms DESPUÉS de su última pulsación
+        if resultados and texto.strip() != "":
+            self._timer_busqueda = self.after(150, self._desplegar_lista_segura)
+    def _desplegar_lista_segura(self):
+        """Abre la lista nativa en segundo plano sin robar el foco del teclado"""
+        try:
+            self.cb_estudiante.tk.call('ttk::combobox::Post', self.cb_estudiante)
+        except tk.TclError:
+            pass # Falla en silencio si el usuario ya cerró la ventana o cambió de vista
+    def mostrar_formulario(self):
+        self.form_frame.pack(side="left", fill="y", padx=(0, 15), before=self.table_frame)
+        self.btn_mostrar_form.pack_forget()
+
+    def ocultar_formulario(self):
+        self.form_frame.pack_forget()
+        self.btn_mostrar_form.pack(side="left")
 
     def filtrar_tabla(self, event):
         self.cargar_datos(self.ent_buscar.get().strip())
 
     # --- CRUD ---
     def guardar_datos(self):
-        sel_est = self.cb_estudiante.get()
-        sel_cen = self.cb_centro.get()
-        carnet = self.ent_carnet.get().strip().upper()
+            sel_est = self.cb_estudiante.get().strip()
+            sel_cen = self.cb_centro.get().strip()
+            carnet = self.ent_carnet.get().strip().upper()
 
-        if not sel_est or not sel_cen or not carnet:
-            messagebox.showwarning("Atención", "Todos los campos son obligatorios.")
-            return
+            if not sel_est or not sel_cen or not carnet:
+                messagebox.showwarning("Atención", "Todos los campos son obligatorios.")
+                return
 
-        id_estudiante = self.dict_estudiantes.get(sel_est)
-        id_centro = self.dict_centros.get(sel_cen)
+            id_estudiante = self.dict_estudiantes.get(sel_est)
+            id_centro = self.dict_centros.get(sel_cen)
 
-        try:
-            if self.edit_id is None:
-                exito = database.asignar_carnet_centro(id_estudiante, id_centro, carnet)
-                if exito:
+            # --- NUEVA VALIDACIÓN ---
+            if id_estudiante is None:
+                messagebox.showerror("Error", "Debe seleccionar un estudiante válido de la lista sugerida.")
+                self.cb_estudiante.focus()
+                return
+                
+            if id_centro is None:
+                messagebox.showerror("Error", "Debe seleccionar una Sede válida.")
+                self.cb_centro.focus()
+                return
+
+            # --- VALIDACIONES PROACTIVAS ---
+            if database.verificar_asignacion_existente(id_estudiante, id_centro, self.edit_id):
+                messagebox.showerror("Error de Asignación", "Este estudiante ya tiene un carnet asignado en esta Sede/Centro.")
+                return
+                
+            if database.verificar_carnet_duplicado(id_centro, carnet, self.edit_id):
+                messagebox.showerror("Carnet Duplicado", f"El carnet '{carnet}' ya pertenece a otro estudiante en esta Sede.")
+                self.ent_carnet.focus()
+                return
+
+            try:
+                if self.edit_id is None:
+                    database.asignar_carnet_centro(id_estudiante, id_centro, carnet)
                     messagebox.showinfo("Éxito", "Carnet asignado correctamente.")
                 else:
-                    messagebox.showerror("Error", f"El carnet '{carnet}' ya está en uso en esta Sede.")
-                    return
-            else:
-                # Al editar, bloqueamos el cambio de estudiante (la integridad indica que un registro es de una persona)
-                exito = database.actualizar_carnet_centro(self.edit_id, id_centro, carnet)
-                if exito:
+                    database.actualizar_carnet_centro(self.edit_id, id_centro, carnet)
                     messagebox.showinfo("Éxito", "Carnet actualizado.")
-                else:
-                    messagebox.showerror("Error", "Este carnet ya existe en la sede.")
-                    return
 
-            self.limpiar_formulario()
-            self.cargar_datos()
-        except Exception as e:
-            messagebox.showerror("Error", str(e))
-
+                self.limpiar_formulario()
+                self.cargar_datos()
+            except Exception as e:
+                messagebox.showerror("Error Interno", str(e))
+                
     def preparar_edicion(self):
         sel = self.tabla.selection()
         if not sel: 
@@ -629,7 +701,7 @@ class AsignacionCarnetsFrame(tk.Frame):
 
     def limpiar_formulario(self):
         self.edit_id = None
-        self.cb_estudiante.config(state="readonly")
+        self.cb_estudiante.config(state="normal") # CORRECCIÓN: Volver a "normal" para permitir escribir
         self.cb_estudiante.set("")
         self.cb_centro.set("")
         self.ent_carnet.delete(0, tk.END)

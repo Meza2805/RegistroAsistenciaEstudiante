@@ -157,7 +157,8 @@ def inicializar_db(recrear=False):
         estado INTEGER DEFAULT 1,
         FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante),
         FOREIGN KEY (id_centro) REFERENCES Centros(id_centro),
-        UNIQUE(id_centro, num_carnet) 
+        UNIQUE(id_centro, num_carnet),
+        UNIQUE(id_estudiante, id_centro) -- Un alumno no puede tener 2 carnets en la misma sede
     )''')
 
     # --- SEMILLAS ---
@@ -489,7 +490,8 @@ def asignar_carnet_centro(id_estudiante, id_centro, num_carnet):
 def obtener_todos_carnets():
     conn = obtener_conexion()
     cursor = conn.cursor()
-    cursor.execute('''SELECT ec.id_est_centro, e.dni, e.nombres, e.apellidos, c.nombre_centro, ec.num_carnet, ec.estado, e.id_estudiante, c.id_centro
+    # Se agregó c.universidad_inst para poder ver el nombre completo del colegio
+    cursor.execute('''SELECT ec.id_est_centro, e.dni, e.nombres, e.apellidos, c.nombre_centro, ec.num_carnet, ec.estado, e.id_estudiante, c.id_centro, c.universidad_inst
                       FROM EstudianteCentros ec
                       JOIN Estudiantes e ON ec.id_estudiante = e.id_estudiante
                       JOIN Centros c ON ec.id_centro = c.id_centro''')
@@ -517,6 +519,39 @@ def desactivar_carnet_centro(id_ec):
     cursor.execute('UPDATE EstudianteCentros SET estado=0 WHERE id_est_centro=?', (id_ec,))
     conn.commit()
     conn.close()
+
+
+def verificar_asignacion_existente(id_estudiante, id_centro, excluir_id=None):
+    """Verifica si el estudiante ya tiene un carnet en ese centro"""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('''SELECT COUNT(*) FROM EstudianteCentros 
+                          WHERE id_estudiante=? AND id_centro=? AND id_est_centro!=?''', 
+                       (id_estudiante, id_centro, excluir_id))
+    else:
+        cursor.execute('''SELECT COUNT(*) FROM EstudianteCentros 
+                          WHERE id_estudiante=? AND id_centro=?''', 
+                       (id_estudiante, id_centro))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res
+
+def verificar_carnet_duplicado(id_centro, num_carnet, excluir_id=None):
+    """Verifica si el número de carnet ya está usado en ese centro"""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('''SELECT COUNT(*) FROM EstudianteCentros 
+                          WHERE id_centro=? AND num_carnet=? AND id_est_centro!=?''', 
+                       (id_centro, num_carnet, excluir_id))
+    else:
+        cursor.execute('''SELECT COUNT(*) FROM EstudianteCentros 
+                          WHERE id_centro=? AND num_carnet=?''', 
+                       (id_centro, num_carnet))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res    
 # =============================================================================
 # CONTROL DE EJECUCIÓN
 # =============================================================================
