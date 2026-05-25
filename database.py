@@ -1,6 +1,26 @@
 import sqlite3
 import os
+import hashlib
 from datetime import datetime
+
+
+# =============================================================================
+# SEGURIDAD - HASHING DE CONTRASEÑAS
+# =============================================================================
+
+def hashear_password(password: str) -> str:
+    """
+    Convierte una contraseña en texto plano a un hash SHA-256.
+    Usa un salt fijo por aplicación + el propio texto para mayor seguridad local.
+    """
+    SALT = "SPAE_RafaelTeach_2024"  # Salt interno de la app
+    texto = f"{SALT}{password}{SALT}"
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def es_hash(valor: str) -> bool:
+    """Detecta si un string ya es un hash SHA-256 (64 chars hexadecimales)."""
+    return len(valor) == 64 and all(c in "0123456789abcdef" for c in valor.lower())
 
 DB_NAME = "asistencia_escolar.db"
 
@@ -147,6 +167,76 @@ def inicializar_db(recrear=False):
         FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario)
     )''')
 
+    # --- TABLA: SESIONES DE ASISTENCIA ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS SesionesAsistencia (
+        id_sesion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_grupo INTEGER NOT NULL,
+        fecha TEXT NOT NULL,
+        observaciones TEXT,
+        estado INTEGER DEFAULT 1,
+        usuario_crea INTEGER,
+        fecha_creacion TEXT,
+        FOREIGN KEY (id_grupo) REFERENCES Grupos(id_grupo),
+        FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario),
+        UNIQUE(id_grupo, fecha)
+    )''')
+
+    # --- TABLA: DETALLE DE ASISTENCIA ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS DetalleAsistencia (
+        id_detalle INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_sesion INTEGER NOT NULL,
+        id_estudiante INTEGER NOT NULL,
+        estado_asistencia TEXT NOT NULL DEFAULT 'A',
+        observacion TEXT,
+        FOREIGN KEY (id_sesion) REFERENCES SesionesAsistencia(id_sesion),
+        FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante),
+        UNIQUE(id_sesion, id_estudiante)
+    )''')
+
+    # --- TABLA: PERMISOS POR ROL ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS Permisos (
+        id_permiso      INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_rol          INTEGER NOT NULL,
+        modulo          TEXT NOT NULL,
+        puede_ver       INTEGER DEFAULT 0,
+        puede_editar    INTEGER DEFAULT 0,
+        puede_eliminar  INTEGER DEFAULT 0,
+        FOREIGN KEY (id_rol) REFERENCES Roles(id_rol),
+        UNIQUE(id_rol, modulo)
+    )''')
+
+    # --- TABLA: GRUPOS ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS Grupos (
+        id_grupo INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_asignatura INTEGER NOT NULL,
+        id_centro INTEGER NOT NULL,
+        id_anio INTEGER NOT NULL,
+        id_turno INTEGER NOT NULL,
+        estado INTEGER DEFAULT 1,
+        usuario_crea INTEGER,
+        fecha_creacion TEXT,
+        usuario_modifica INTEGER,
+        fecha_modificacion TEXT,
+        FOREIGN KEY (id_asignatura) REFERENCES Asignaturas(id_asignatura),
+        FOREIGN KEY (id_centro) REFERENCES Centros(id_centro),
+        FOREIGN KEY (id_anio) REFERENCES Anios_Lectivos(id_anio),
+        FOREIGN KEY (id_turno) REFERENCES Turnos(id_turno),
+        FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario),
+        UNIQUE(id_asignatura, id_centro, id_anio, id_turno)
+    )''')
+
+    # --- TABLA: GRUPO_ESTUDIANTES (Inscripciones) ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS GrupoEstudiantes (
+        id_inscripcion INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_grupo INTEGER NOT NULL,
+        id_estudiante INTEGER NOT NULL,
+        fecha_inscripcion TEXT,
+        estado INTEGER DEFAULT 1,
+        FOREIGN KEY (id_grupo) REFERENCES Grupos(id_grupo),
+        FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante),
+        UNIQUE(id_grupo, id_estudiante)
+    )''')
+
     # --- TABLA: ESTUDIANTE_CENTROS (Carnets por Centro) ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS EstudianteCentros (
         id_est_centro INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,24 +257,130 @@ def inicializar_db(recrear=False):
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Creador', 'Nivel máximo de acceso al sistema')")
     
     fecha_hoy = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    password_hasheada = hashear_password("Mezapineda1993#$%")
     cursor.execute('''INSERT OR IGNORE INTO Usuarios (username, password_hash, email, p_nombre, estado, fecha_creacion) 
-                      VALUES ('RafaelTeach', 'Mezapineda1993#$%', 'rafael@teach.com', 'Rafael Meza', 1, ?)''', (fecha_hoy,))
+                      VALUES ('RafaelTeach', ?, 'rafael@teach.com', 'Rafael Meza', 1, ?)''', (password_hasheada, fecha_hoy,))
     
     cursor.execute('''INSERT OR IGNORE INTO UsuarioRoles (id_usuario, id_rol, fecha_asignacion)
                       SELECT u.id_usuario, r.id_rol, ? FROM Usuarios u, Roles r 
                       WHERE u.username = 'RafaelTeach' AND r.nombre_rol = 'Creador' ''', (fecha_hoy,))
+
+    # --- SEMILLAS: PERMISOS POR ROL ---
+    MODULOS = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles"]
+
+    def seed_permisos(nombre_rol, ver, editar, eliminar):
+        cursor.execute("SELECT id_rol FROM Roles WHERE nombre_rol=?", (nombre_rol,))
+        row = cursor.fetchone()
+        if not row:
+            return
+        id_rol = row[0]
+        for mod in MODULOS:
+            v = 1 if mod in ver else 0
+            e = 1 if mod in editar else 0
+            d = 1 if mod in eliminar else 0
+            cursor.execute('''INSERT OR IGNORE INTO Permisos (id_rol, modulo, puede_ver, puede_editar, puede_eliminar)
+                              VALUES (?, ?, ?, ?, ?)''', (id_rol, mod, v, e, d))
+
+    seed_permisos("Docente",
+        ver=["estudiantes", "grupos", "asistencia"],
+        editar=["asistencia"],
+        eliminar=[])
+
+    seed_permisos("Admin",
+        ver=MODULOS,
+        editar=["configuracion", "estudiantes", "grupos", "asistencia", "usuarios"],
+        eliminar=["estudiantes", "grupos", "asistencia"])
+
+    seed_permisos("Creador",
+        ver=MODULOS,
+        editar=MODULOS,
+        eliminar=MODULOS)
 
     conn.commit()
     conn.close()
 
 # --- SEGURIDAD ---
 def login_usuario(username, password):
+    """
+    Autentica un usuario. Compara el hash de la contraseña ingresada
+    contra el hash almacenado en la base de datos.
+    Incluye migración automática si encuentra una contraseña en texto plano.
+    """
     conn = obtener_conexion()
     cursor = conn.cursor()
-    cursor.execute("SELECT id_usuario, p_nombre FROM Usuarios WHERE username = ? AND password_hash = ? AND estado = 1", (username, password))
+    cursor.execute(
+        "SELECT id_usuario, p_nombre, password_hash FROM Usuarios WHERE username = ? AND estado = 1",
+        (username,)
+    )
     user = cursor.fetchone()
+
+    if not user:
+        conn.close()
+        return None
+
+    id_usuario, p_nombre, password_hash_db = user
+
+    # --- Migración automática de contraseñas legacy (texto plano) ---
+    if not es_hash(password_hash_db):
+        # La contraseña en DB es texto plano (instalación antigua)
+        if password == password_hash_db:
+            # Credenciales correctas → migrar al hash
+            nuevo_hash = hashear_password(password)
+            cursor.execute(
+                "UPDATE Usuarios SET password_hash = ? WHERE id_usuario = ?",
+                (nuevo_hash, id_usuario)
+            )
+            conn.commit()
+            conn.close()
+            return (id_usuario, p_nombre)
+        else:
+            conn.close()
+            return None
+
+    # --- Flujo normal: comparar hash ---
+    hash_ingresado = hashear_password(password)
     conn.close()
-    return user
+    if hash_ingresado == password_hash_db:
+        return (id_usuario, p_nombre)
+    return None
+
+
+def cambiar_password(id_usuario, password_nueva):
+    """Guarda una nueva contraseña hasheada para el usuario indicado."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    nuevo_hash = hashear_password(password_nueva)
+    cursor.execute(
+        "UPDATE Usuarios SET password_hash = ?, fecha_modificacion = ? WHERE id_usuario = ?",
+        (nuevo_hash, ahora, id_usuario)
+    )
+    conn.commit()
+    conn.close()
+
+
+def migrar_passwords_planas():
+    """
+    Utilidad de mantenimiento: recorre todos los usuarios y hashea
+    las contraseñas que aún estén en texto plano.
+    Llámala una sola vez si tenías una DB con contraseñas sin hashear.
+    """
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id_usuario, password_hash FROM Usuarios")
+    usuarios = cursor.fetchall()
+    migrados = 0
+    for id_u, pwd in usuarios:
+        if not es_hash(pwd):
+            nuevo_hash = hashear_password(pwd)
+            cursor.execute(
+                "UPDATE Usuarios SET password_hash = ? WHERE id_usuario = ?",
+                (nuevo_hash, id_u)
+            )
+            migrados += 1
+    conn.commit()
+    conn.close()
+    print(f">>> Migración completa: {migrados} contraseña(s) hasheada(s).")
 
 def obtener_rol_usuario(id_usuario):
     conn = obtener_conexion()
@@ -552,6 +748,589 @@ def verificar_carnet_duplicado(id_centro, num_carnet, excluir_id=None):
     res = cursor.fetchone()[0] > 0
     conn.close()
     return res    
+
+
+# --- CRUD ASISTENCIA ---
+
+def crear_sesion(id_grupo, fecha, observaciones, id_usuario):
+    """Crea una nueva sesión de asistencia. Retorna id_sesion o None si ya existe."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''INSERT INTO SesionesAsistencia
+            (id_grupo, fecha, observaciones, usuario_crea, fecha_creacion)
+            VALUES (?, ?, ?, ?, ?)''',
+            (id_grupo, fecha, observaciones, id_usuario, ahora))
+        conn.commit()
+        return cursor.lastrowid
+    except sqlite3.IntegrityError:
+        return None
+    finally:
+        conn.close()
+
+
+def obtener_sesion(id_grupo, fecha):
+    """Busca una sesión existente para ese grupo y fecha."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT id_sesion, observaciones FROM SesionesAsistencia
+                      WHERE id_grupo=? AND fecha=?''', (id_grupo, fecha))
+    row = cursor.fetchone()
+    conn.close()
+    return row  # (id_sesion, observaciones) o None
+
+
+def guardar_detalle_asistencia(id_sesion, registros):
+    """
+    registros: lista de (id_estudiante, estado_asistencia, observacion)
+    Usa INSERT OR REPLACE para soportar correcciones.
+    """
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    for id_est, estado, obs in registros:
+        cursor.execute('''INSERT INTO DetalleAsistencia
+            (id_sesion, id_estudiante, estado_asistencia, observacion)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id_sesion, id_estudiante)
+            DO UPDATE SET estado_asistencia=excluded.estado_asistencia,
+                          observacion=excluded.observacion''',
+            (id_sesion, id_est, estado, obs))
+    conn.commit()
+    conn.close()
+
+
+def obtener_detalle_sesion(id_sesion):
+    """Retorna los detalles de asistencia de una sesión."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT da.id_detalle, e.id_estudiante, e.dni,
+                             e.nombres, e.apellidos, da.estado_asistencia, da.observacion
+                      FROM DetalleAsistencia da
+                      JOIN Estudiantes e ON da.id_estudiante = e.id_estudiante
+                      WHERE da.id_sesion=?
+                      ORDER BY e.apellidos, e.nombres''', (id_sesion,))
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def obtener_historial_grupo(id_grupo):
+    """Retorna todas las sesiones de un grupo con resumen de estados."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT s.id_sesion, s.fecha, s.observaciones, s.fecha_creacion, u.username,
+               COUNT(d.id_detalle) as total,
+               SUM(CASE WHEN d.estado_asistencia='P' THEN 1 ELSE 0 END) as presentes,
+               SUM(CASE WHEN d.estado_asistencia='A' THEN 1 ELSE 0 END) as ausentes,
+               SUM(CASE WHEN d.estado_asistencia='T' THEN 1 ELSE 0 END) as tardias,
+               SUM(CASE WHEN d.estado_asistencia='E' THEN 1 ELSE 0 END) as excusas,
+               SUM(CASE WHEN d.estado_asistencia='J' THEN 1 ELSE 0 END) as justificadas
+        FROM SesionesAsistencia s
+        LEFT JOIN DetalleAsistencia d ON s.id_sesion = d.id_sesion
+        LEFT JOIN Usuarios u ON s.usuario_crea = u.id_usuario
+        WHERE s.id_grupo=?
+        GROUP BY s.id_sesion
+        ORDER BY s.fecha DESC
+    ''', (id_grupo,))
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def obtener_resumen_estudiante(id_grupo, id_estudiante):
+    """Resumen de asistencia de un estudiante en un grupo."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT
+            COUNT(*) as total_clases,
+            SUM(CASE WHEN d.estado_asistencia='P' THEN 1 ELSE 0 END) as presentes,
+            SUM(CASE WHEN d.estado_asistencia='A' THEN 1 ELSE 0 END) as ausentes,
+            SUM(CASE WHEN d.estado_asistencia='T' THEN 1 ELSE 0 END) as tardias,
+            SUM(CASE WHEN d.estado_asistencia='E' THEN 1 ELSE 0 END) as excusas,
+            SUM(CASE WHEN d.estado_asistencia='J' THEN 1 ELSE 0 END) as justificadas
+        FROM DetalleAsistencia d
+        JOIN SesionesAsistencia s ON d.id_sesion = s.id_sesion
+        WHERE s.id_grupo=? AND d.id_estudiante=?
+    ''', (id_grupo, id_estudiante))
+    row = cursor.fetchone()
+    conn.close()
+    return row
+
+
+def eliminar_sesion(id_sesion):
+    """Elimina una sesión y todos sus detalles (borrado físico, solo para corrección)."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM DetalleAsistencia WHERE id_sesion=?', (id_sesion,))
+    cursor.execute('DELETE FROM SesionesAsistencia WHERE id_sesion=?', (id_sesion,))
+    conn.commit()
+    conn.close()
+
+
+
+
+# --- CRUD USUARIOS ---
+
+PASSWORD_TEMPORAL = "Temporal2025#"
+
+
+def obtener_todos_usuarios():
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT u.id_usuario, u.username, u.email, u.p_nombre, u.p_apellido,
+               u.estado, u.fecha_creacion, u.fecha_modificacion,
+               GROUP_CONCAT(r.nombre_rol, ', ') as roles
+        FROM Usuarios u
+        LEFT JOIN UsuarioRoles ur ON u.id_usuario = ur.id_usuario
+        LEFT JOIN Roles r ON ur.id_rol = r.id_rol
+        GROUP BY u.id_usuario
+        ORDER BY u.p_nombre, u.p_apellido
+    ''')
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def obtener_usuario_por_id(id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT id_usuario, username, email, p_nombre, p_apellido, estado
+                      FROM Usuarios WHERE id_usuario=?''', (id_usuario,))
+    row = cursor.fetchone()
+    conn.close()
+    return row
+
+
+def obtener_rol_id_usuario(id_usuario):
+    """Retorna el primer id_rol asignado al usuario."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('SELECT id_rol FROM UsuarioRoles WHERE id_usuario=? LIMIT 1', (id_usuario,))
+    row = cursor.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def insertar_usuario(username, password, email, p_nombre, p_apellido, id_rol, id_creador):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    pwd_hash = hashear_password(password)
+    try:
+        cursor.execute('''INSERT INTO Usuarios
+            (username, password_hash, email, p_nombre, p_apellido, estado,
+             usuario_crea, fecha_creacion)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?)''',
+            (username, pwd_hash, email, p_nombre, p_apellido, id_creador, ahora))
+        id_nuevo = cursor.lastrowid
+        cursor.execute('''INSERT INTO UsuarioRoles (id_usuario, id_rol, fecha_asignacion)
+                          VALUES (?, ?, ?)''', (id_nuevo, id_rol, ahora))
+        conn.commit()
+        return id_nuevo
+    except sqlite3.IntegrityError as e:
+        return None
+    finally:
+        conn.close()
+
+
+def actualizar_usuario(id_usuario, username, email, p_nombre, p_apellido, id_rol, id_modificador):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''UPDATE Usuarios SET username=?, email=?, p_nombre=?,
+                          p_apellido=?, usuario_modifica=?, fecha_modificacion=?
+                          WHERE id_usuario=?''',
+                       (username, email, p_nombre, p_apellido, id_modificador, ahora, id_usuario))
+        # Actualizar rol
+        cursor.execute('DELETE FROM UsuarioRoles WHERE id_usuario=?', (id_usuario,))
+        cursor.execute('''INSERT INTO UsuarioRoles (id_usuario, id_rol, fecha_asignacion)
+                          VALUES (?, ?, ?)''', (id_usuario, id_rol, ahora))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+
+def bloquear_usuario(id_usuario, id_modificador):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('''UPDATE Usuarios SET estado=0, usuario_modifica=?, fecha_modificacion=?
+                      WHERE id_usuario=?''', (id_modificador, ahora, id_usuario))
+    conn.commit()
+    conn.close()
+
+
+def desbloquear_usuario(id_usuario, id_modificador):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('''UPDATE Usuarios SET estado=1, usuario_modifica=?, fecha_modificacion=?
+                      WHERE id_usuario=?''', (id_modificador, ahora, id_usuario))
+    conn.commit()
+    conn.close()
+
+
+def resetear_password(id_usuario, id_modificador):
+    """Resetea la contraseña al valor temporal predefinido."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora  = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    nuevo_hash = hashear_password(PASSWORD_TEMPORAL)
+    cursor.execute('''UPDATE Usuarios SET password_hash=?, usuario_modifica=?, fecha_modificacion=?
+                      WHERE id_usuario=?''', (nuevo_hash, id_modificador, ahora, id_usuario))
+    conn.commit()
+    conn.close()
+
+
+def verificar_username_duplicado(username, excluir_id=None):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('SELECT COUNT(*) FROM Usuarios WHERE username=? AND id_usuario!=?',
+                       (username, excluir_id))
+    else:
+        cursor.execute('SELECT COUNT(*) FROM Usuarios WHERE username=?', (username,))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res
+
+
+def verificar_email_duplicado(email, excluir_id=None):
+    if not email:
+        return False
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('SELECT COUNT(*) FROM Usuarios WHERE email=? AND id_usuario!=?',
+                       (email, excluir_id))
+    else:
+        cursor.execute('SELECT COUNT(*) FROM Usuarios WHERE email=?', (email,))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res
+
+
+# --- CRUD ROLES ---
+
+MODULOS_SISTEMA = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles"]
+
+def obtener_todos_roles():
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT r.id_rol, r.nombre_rol, r.descripcion, r.estado,
+                             r.fecha_creacion, u1.username, r.fecha_modificacion, u2.username
+                      FROM Roles r
+                      LEFT JOIN Usuarios u1 ON r.usuario_crea    = u1.id_usuario
+                      LEFT JOIN Usuarios u2 ON r.usuario_modifica = u2.id_usuario
+                      ORDER BY r.id_rol''')
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def insertar_rol(nombre, descripcion, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''INSERT INTO Roles (nombre_rol, descripcion, usuario_crea, fecha_creacion)
+                          VALUES (?, ?, ?, ?)''', (nombre, descripcion, id_usuario, ahora))
+        id_rol = cursor.lastrowid
+        # Crear permisos vacíos para todos los módulos
+        for mod in MODULOS_SISTEMA:
+            cursor.execute('''INSERT OR IGNORE INTO Permisos (id_rol, modulo, puede_ver, puede_editar, puede_eliminar)
+                              VALUES (?, ?, 0, 0, 0)''', (id_rol, mod))
+        conn.commit()
+        return id_rol
+    except sqlite3.IntegrityError:
+        return None
+    finally:
+        conn.close()
+
+
+def actualizar_rol(id_rol, nombre, descripcion, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''UPDATE Roles SET nombre_rol=?, descripcion=?,
+                          usuario_modifica=?, fecha_modificacion=?
+                          WHERE id_rol=?''', (nombre, descripcion, id_usuario, ahora, id_rol))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+
+def desactivar_rol(id_rol, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Roles SET estado=0, usuario_modifica=?, fecha_modificacion=? WHERE id_rol=?',
+                   (id_usuario, ahora, id_rol))
+    conn.commit()
+    conn.close()
+
+
+def activar_rol(id_rol, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Roles SET estado=1, usuario_modifica=?, fecha_modificacion=? WHERE id_rol=?',
+                   (id_usuario, ahora, id_rol))
+    conn.commit()
+    conn.close()
+
+
+def verificar_duplicado_rol(nombre, excluir_id=None):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('SELECT COUNT(*) FROM Roles WHERE nombre_rol=? AND id_rol!=?', (nombre, excluir_id))
+    else:
+        cursor.execute('SELECT COUNT(*) FROM Roles WHERE nombre_rol=?', (nombre,))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res
+
+
+# --- CRUD PERMISOS ---
+
+def obtener_permisos_rol(id_rol):
+    """Retorna dict {modulo: {ver, editar, eliminar}}"""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT modulo, puede_ver, puede_editar, puede_eliminar
+                      FROM Permisos WHERE id_rol=?''', (id_rol,))
+    rows = cursor.fetchall()
+    conn.close()
+    permisos = {mod: {"ver": 0, "editar": 0, "eliminar": 0} for mod in MODULOS_SISTEMA}
+    for mod, ver, editar, eliminar in rows:
+        if mod in permisos:
+            permisos[mod] = {"ver": ver, "editar": editar, "eliminar": eliminar}
+    return permisos
+
+
+def guardar_permisos_rol(id_rol, permisos_dict):
+    """
+    permisos_dict: {modulo: {ver, editar, eliminar}}
+    """
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    for mod, vals in permisos_dict.items():
+        cursor.execute('''INSERT INTO Permisos (id_rol, modulo, puede_ver, puede_editar, puede_eliminar)
+                          VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT(id_rol, modulo)
+                          DO UPDATE SET puede_ver=excluded.puede_ver,
+                                        puede_editar=excluded.puede_editar,
+                                        puede_eliminar=excluded.puede_eliminar''',
+                       (id_rol, mod, vals["ver"], vals["editar"], vals["eliminar"]))
+    conn.commit()
+    conn.close()
+
+
+def obtener_permisos_usuario(id_usuario):
+    """
+    Retorna los permisos del rol del usuario.
+    dict {modulo: {ver, editar, eliminar}}
+    """
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''SELECT p.modulo, p.puede_ver, p.puede_editar, p.puede_eliminar
+                      FROM Permisos p
+                      JOIN UsuarioRoles ur ON p.id_rol = ur.id_rol
+                      WHERE ur.id_usuario = ?''', (id_usuario,))
+    rows = cursor.fetchall()
+    conn.close()
+    permisos = {mod: {"ver": 0, "editar": 0, "eliminar": 0} for mod in MODULOS_SISTEMA}
+    for mod, ver, editar, eliminar in rows:
+        if mod in permisos:
+            # Si tiene múltiples roles, OR lógico (el más permisivo gana)
+            permisos[mod]["ver"]      = max(permisos[mod]["ver"],      ver)
+            permisos[mod]["editar"]   = max(permisos[mod]["editar"],   editar)
+            permisos[mod]["eliminar"] = max(permisos[mod]["eliminar"], eliminar)
+    return permisos
+
+
+# --- CRUD GRUPOS ---
+
+def obtener_todos_grupos():
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT g.id_grupo,
+               a.nombre_asignatura, a.codigo_asignatura,
+               c.nombre_centro, c.universidad_inst,
+               al.etiqueta,
+               t.nombre_turno, t.hora_inicio, t.hora_fin,
+               g.estado, g.fecha_creacion,
+               u1.username, g.fecha_modificacion, u2.username,
+               g.id_asignatura, g.id_centro, g.id_anio, g.id_turno
+        FROM Grupos g
+        JOIN Asignaturas a  ON g.id_asignatura = a.id_asignatura
+        JOIN Centros c       ON g.id_centro     = c.id_centro
+        JOIN Anios_Lectivos al ON g.id_anio     = al.id_anio
+        JOIN Turnos t        ON g.id_turno      = t.id_turno
+        LEFT JOIN Usuarios u1 ON g.usuario_crea    = u1.id_usuario
+        LEFT JOIN Usuarios u2 ON g.usuario_modifica = u2.id_usuario
+        ORDER BY al.etiqueta DESC, a.nombre_asignatura, c.nombre_centro
+    ''')
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''INSERT INTO Grupos
+            (id_asignatura, id_centro, id_anio, id_turno, usuario_crea, fecha_creacion)
+            VALUES (?, ?, ?, ?, ?, ?)''',
+            (id_asignatura, id_centro, id_anio, id_turno, id_usuario, ahora))
+        conn.commit()
+        return cursor.lastrowid
+    except sqlite3.IntegrityError:
+        return None
+    finally:
+        conn.close()
+
+
+def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''UPDATE Grupos
+            SET id_asignatura=?, id_centro=?, id_anio=?, id_turno=?,
+                usuario_modifica=?, fecha_modificacion=?
+            WHERE id_grupo=?''',
+            (id_asignatura, id_centro, id_anio, id_turno, id_usuario, ahora, id_grupo))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+
+def desactivar_grupo(id_grupo, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Grupos SET estado=0, usuario_modifica=?, fecha_modificacion=? WHERE id_grupo=?',
+                   (id_usuario, ahora, id_grupo))
+    conn.commit()
+    conn.close()
+
+
+def activar_grupo(id_grupo, id_usuario):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute('UPDATE Grupos SET estado=1, usuario_modifica=?, fecha_modificacion=? WHERE id_grupo=?',
+                   (id_usuario, ahora, id_grupo))
+    conn.commit()
+    conn.close()
+
+
+def verificar_duplicado_grupo(id_asignatura, id_centro, id_anio, id_turno, excluir_id=None):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    if excluir_id:
+        cursor.execute('''SELECT COUNT(*) FROM Grupos
+            WHERE id_asignatura=? AND id_centro=? AND id_anio=? AND id_turno=? AND id_grupo!=?''',
+            (id_asignatura, id_centro, id_anio, id_turno, excluir_id))
+    else:
+        cursor.execute('''SELECT COUNT(*) FROM Grupos
+            WHERE id_asignatura=? AND id_centro=? AND id_anio=? AND id_turno=?''',
+            (id_asignatura, id_centro, id_anio, id_turno))
+    res = cursor.fetchone()[0] > 0
+    conn.close()
+    return res
+
+
+# --- CRUD INSCRIPCIONES (GrupoEstudiantes) ---
+
+def obtener_estudiantes_de_grupo(id_grupo):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT ge.id_inscripcion, e.id_estudiante, e.dni,
+               e.nombres, e.apellidos, e.telefono,
+               ge.fecha_inscripcion, ge.estado
+        FROM GrupoEstudiantes ge
+        JOIN Estudiantes e ON ge.id_estudiante = e.id_estudiante
+        WHERE ge.id_grupo = ?
+        ORDER BY e.apellidos, e.nombres
+    ''', (id_grupo,))
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def obtener_estudiantes_no_inscritos(id_grupo):
+    """Retorna estudiantes activos que aún no están inscritos en el grupo."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT e.id_estudiante, e.dni, e.nombres, e.apellidos
+        FROM Estudiantes e
+        WHERE e.estado = 1
+          AND e.id_estudiante NOT IN (
+              SELECT ge.id_estudiante FROM GrupoEstudiantes ge
+              WHERE ge.id_grupo = ? AND ge.estado = 1
+          )
+        ORDER BY e.apellidos, e.nombres
+    ''', (id_grupo,))
+    datos = cursor.fetchall()
+    conn.close()
+    return datos
+
+
+def inscribir_estudiante(id_grupo, id_estudiante):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        cursor.execute('''INSERT INTO GrupoEstudiantes (id_grupo, id_estudiante, fecha_inscripcion, estado)
+                          VALUES (?, ?, ?, 1)''', (id_grupo, id_estudiante, ahora))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
+
+def desinscribir_estudiante(id_inscripcion):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('UPDATE GrupoEstudiantes SET estado=0 WHERE id_inscripcion=?', (id_inscripcion,))
+    conn.commit()
+    conn.close()
+
+
+def contar_estudiantes_grupo(id_grupo):
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute('SELECT COUNT(*) FROM GrupoEstudiantes WHERE id_grupo=? AND estado=1', (id_grupo,))
+    total = cursor.fetchone()[0]
+    conn.close()
+    return total
+
+
 # =============================================================================
 # CONTROL DE EJECUCIÓN
 # =============================================================================

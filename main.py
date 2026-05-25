@@ -7,6 +7,8 @@ from views.login_view import LoginView
 from views.configuracion_view import ConfiguracionView
 # 1. Importamos la nueva vista de Estudiantes
 from views.estudiantes_view import EstudiantesView
+from views.grupos_view import GruposView
+from views.asistencia_view import AsistenciaView
 
 class AppAsistencia:
     def __init__(self, root):
@@ -136,6 +138,14 @@ class AppAsistencia:
         # 2. Renderizamos la nueva vista de Estudiantes
         elif key == "estudiantes":
             view = EstudiantesView(self.content_area, self.usuario_id)
+            view.pack(expand=True, fill="both")
+
+        elif key == "groups":
+            view = GruposView(self.content_area, self.usuario_id)
+            view.pack(expand=True, fill="both")
+
+        elif key == "asistencia":
+            view = AsistenciaView(self.content_area, self.usuario_id)
             view.pack(expand=True, fill="both")
             
         else:

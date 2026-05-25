@@ -4,6 +4,8 @@ from views.anios_view import AniosLectivosView
 from views.asignaturas_view import AsignaturasView
 # 1. Importamos la nueva vista de Turnos
 from views.turnos_view import TurnosView
+from views.roles_view import RolesView
+from views.usuarios_view import UsuariosView
 
 class ConfiguracionView(tk.Frame):
     def __init__(self, parent, usuario_id):
@@ -35,10 +37,12 @@ class ConfiguracionView(tk.Frame):
         # --- DEFINICIÓN DE OPCIONES ACTUALIZADA ---
         # Ahora todas las opciones principales están vinculadas a sus métodos
         self.menu_options = [
-            ("Sedes / Centros", "centros", "🏢", self.mostrar_centros),
-            ("Años Lectivos", "anios", "📅", self.mostrar_anios),
-            ("Asignaturas", "materias", "📚", self.mostrar_asignaturas),
-            ("Turnos / Horarios", "turnos", "🕒", self.mostrar_turnos) # <--- Vinculado
+            ("Sedes / Centros",   "centros",   "🏢", self.mostrar_centros),
+            ("Años Lectivos",     "anios",     "📅", self.mostrar_anios),
+            ("Asignaturas",       "materias",  "📚", self.mostrar_asignaturas),
+            ("Turnos / Horarios", "turnos",    "🕒", self.mostrar_turnos),
+            ("Roles y Permisos",  "roles",     "🔐", self.mostrar_roles),
+            ("Usuarios",          "usuarios",  "👤", self.mostrar_usuarios),
         ]
 
         # Creación dinámica de botones en el sidebar
@@ -120,6 +124,18 @@ class ConfiguracionView(tk.Frame):
         self.actualizar_estilo_botones("turnos")
         self.limpiar_area()
         view = TurnosView(self.work_area, self.usuario_id)
+        view.pack(expand=True, fill="both")
+
+    def mostrar_roles(self):
+        self.actualizar_estilo_botones("roles")
+        self.limpiar_area()
+        view = RolesView(self.work_area, self.usuario_id)
+        view.pack(expand=True, fill="both")
+
+    def mostrar_usuarios(self):
+        self.actualizar_estilo_botones("usuarios")
+        self.limpiar_area()
+        view = UsuariosView(self.work_area, self.usuario_id)
         view.pack(expand=True, fill="both")
 
     def mostrar_proximamente(self, modulo):
