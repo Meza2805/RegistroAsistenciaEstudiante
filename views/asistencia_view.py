@@ -221,30 +221,38 @@ class AsistenciaView(tk.Frame):
         self._id_sesion_actual = None
         self._modo_edicion     = False
 
+        # r: id_ins, id_est, dni, nom, ape, tel, f_ins, estado
         inscritos = database.obtener_estudiantes_de_grupo(id_g)
-        activos   = [r for r in inscritos if r[7]]  # solo estado=1
+        activos   = [(r[1], r[2], r[3], r[4]) for r in inscritos if r[7]]  # solo estado=1
 
-        if not activos:
+        # d: id_detalle, id_est, dni, nom, ape, estado_asistencia, observacion
+        detalle = database.obtener_detalle_sesion(sesion[0]) if sesion else []
+
+        # En una sesión existente se muestran también los estudiantes registrados ese día,
+        # aunque después hayan sido dados de baja del grupo
+        lista = {d[1]: (d[1], d[2], d[3], d[4]) for d in detalle}
+        for est in activos:
+            lista.setdefault(est[0], est)
+
+        if not lista:
             messagebox.showinfo("Sin estudiantes",
                                 "Este grupo no tiene estudiantes inscritos activos.")
             return
 
-        self._lista_estudiantes = [(r[1], r[2], r[3], r[4]) for r in activos]
-        # r: id_ins, id_est, dni, nom, ape, tel, f_ins, estado
+        self._lista_estudiantes = sorted(lista.values(), key=lambda e: (e[3], e[2]))  # apellidos, nombres
+        det_map = {d[1]: d[5] for d in detalle}  # {id_est: estado}
 
         if sesion:
             # Modo edición — cargar estados existentes
             self._id_sesion_actual = sesion[0]
             self._modo_edicion     = True
-            detalle = database.obtener_detalle_sesion(sesion[0])
-            det_map = {r[1]: r[5] for r in detalle}  # {id_est: estado}
-            self._estados_lista = {r[1]: det_map.get(r[1], "A") for r in activos}
+            self._estados_lista = {e[0]: det_map.get(e[0], "A") for e in self._lista_estudiantes}
             self.lbl_banner.config(
                 text=f"⚠  Ya existe una sesión registrada el {fecha}. Puede corregir y volver a guardar.",
                 fg="#e67e22")
         else:
             # Modo nuevo — todos Ausente por defecto
-            self._estados_lista = {r[1]: "A" for r in activos}
+            self._estados_lista = {e[0]: "A" for e in self._lista_estudiantes}
             self.lbl_banner.config(
                 text=f"✅  Nueva sesión para el {fecha}. Marque la asistencia y guarde.",
                 fg="#27ae60")
@@ -296,16 +304,23 @@ class AsistenciaView(tk.Frame):
 
         if self._modo_edicion and self._id_sesion_actual:
             # Solo actualizar detalles
-            database.guardar_detalle_asistencia(self._id_sesion_actual, registros)
+            try:
+                database.guardar_detalle_asistencia(self._id_sesion_actual, registros)
+            except database.sqlite3.Error as e:
+                messagebox.showerror("Error", f"No se guardó ningún cambio.\n\nDetalle: {e}")
+                return
             messagebox.showinfo("Guardado", "Asistencia actualizada correctamente.")
         else:
-            # Crear sesión nueva
-            id_sesion = database.crear_sesion(id_g, fecha, "", self.usuario_id)
+            # Crear sesión nueva (sesión + detalle en una sola transacción)
+            try:
+                id_sesion = database.registrar_asistencia(id_g, fecha, "", self.usuario_id, registros)
+            except database.sqlite3.Error as e:
+                messagebox.showerror("Error", f"No se guardó la asistencia.\n\nDetalle: {e}")
+                return
             if not id_sesion:
                 messagebox.showerror("Error",
                     "Ya existe una sesión para este grupo y fecha.\nCargue primero para editar.")
                 return
-            database.guardar_detalle_asistencia(id_sesion, registros)
             self._id_sesion_actual = id_sesion
             self._modo_edicion     = True
             self.lbl_banner.config(

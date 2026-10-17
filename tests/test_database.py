@@ -1,0 +1,218 @@
+"""Pruebas de database.py. Ejecutar con: python3 -m unittest discover -s tests -v"""
+import os
+import re
+import stat
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+
+# Aislar los datos ANTES de importar database (al importarse crea la base)
+_TMP = tempfile.mkdtemp(prefix="spae_tests_")
+os.environ["XDG_DATA_HOME"] = _TMP
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import database as db  # noqa: E402
+
+PWD = "Clave#2026x"
+HASH_FILTRADO = "9bf4dd1573afc0a8d975974440acf1527b234a105d20dd1431a32d10c0c94ec5"
+
+
+class BaseTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=_TMP)
+        db.DB_NAME = os.path.join(self.dir, "test.db")
+        db.PBKDF2_ITERACIONES = 1_000  # Acelera las pruebas; el formato es el mismo
+        db.inicializar_db()
+        self.id_admin = db.crear_usuario_inicial("admin", PWD, None, "Ana", None)
+        self.roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
+
+    def ejecutar(self, sql, params=()):
+        conn = db.obtener_conexion()
+        fila = conn.execute(sql, params).fetchone()
+        conn.commit()
+        conn.close()
+        return fila
+
+    def nuevo_docente(self, username="doc"):
+        return db.insertar_usuario(username, PWD, None, "Doc", None, self.roles["Docente"], self.id_admin)
+
+
+class TestPrimerArranque(BaseTest):
+    def test_admin_inicial_es_creador_y_solo_una_vez(self):
+        self.assertEqual(db.obtener_rol_usuario(self.id_admin), "Creador")
+        self.assertFalse(db.debe_cambiar_password(self.id_admin))
+        self.assertIsNone(db.crear_usuario_inicial("otro", PWD, None, "X", None))
+
+    def test_no_existe_usuario_semilla(self):
+        self.assertIsNone(db.login_usuario("RafaelTeach", "cualquiera"))
+
+    def test_permisos_de_archivo(self):
+        self.assertEqual(stat.S_IMODE(os.stat(db.DB_NAME).st_mode), 0o600)
+
+
+class TestPasswords(BaseTest):
+    def test_hash_con_sal_por_usuario(self):
+        h1, h2 = db.hashear_password(PWD), db.hashear_password(PWD)
+        self.assertNotEqual(h1, h2)
+        self.assertTrue(h1.startswith("pbkdf2_sha256$"))
+        self.assertTrue(db.verificar_password(PWD, h1))
+        self.assertFalse(db.verificar_password(PWD.lower(), h1))
+        self.assertFalse(db.verificar_password(PWD, "pbkdf2_sha256$roto"))
+
+    def test_migra_hash_sha256_antiguo(self):
+        uid = self.nuevo_docente()
+        legado = db._hash_sha256_legacy("Vieja#2020")
+        self.ejecutar("UPDATE Usuarios SET password_hash=? WHERE id_usuario=?", (legado, uid))
+        self.assertIsNone(db.login_usuario("doc", "otra"))
+        self.assertEqual(self.ejecutar("SELECT password_hash FROM Usuarios WHERE id_usuario=?", (uid,))[0], legado)
+        self.assertTrue(db.login_usuario("doc", "Vieja#2020"))
+        nuevo = self.ejecutar("SELECT password_hash FROM Usuarios WHERE id_usuario=?", (uid,))[0]
+        self.assertTrue(nuevo.startswith("pbkdf2_sha256$"))
+        self.assertTrue(db.login_usuario("doc", "Vieja#2020"))
+
+    def test_migra_texto_plano(self):
+        uid = self.nuevo_docente()
+        self.ejecutar("UPDATE Usuarios SET password_hash='plana 1' WHERE id_usuario=?", (uid,))
+        self.assertIsNone(db.login_usuario("doc", "plana"))
+        self.assertTrue(db.login_usuario("doc", "plana 1"))
+        self.assertTrue(self.ejecutar("SELECT password_hash FROM Usuarios WHERE id_usuario=?",
+                                      (uid,))[0].startswith("pbkdf2_sha256$"))
+
+    def test_espacios_en_password_son_validos(self):
+        db.cambiar_password(self.id_admin, "Nueva#2026 ")
+        self.assertTrue(db.login_usuario("admin", "Nueva#2026 "))
+        self.assertIsNone(db.login_usuario("admin", "Nueva#2026"))
+
+    def test_password_temporal_aleatoria_y_valida(self):
+        uid = self.nuevo_docente()
+        p1 = db.resetear_password(uid, self.id_admin)
+        p2 = db.resetear_password(uid, self.id_admin)
+        self.assertNotEqual(p1, p2)
+        self.assertEqual(len(p2), 12)
+        for patron in (r"[A-Z]", r"[a-z]", r"\d", r"[^A-Za-z0-9]"):
+            self.assertRegex(p2, patron)
+        self.assertTrue(db.login_usuario("doc", p2))
+
+
+class TestCambioObligatorio(BaseTest):
+    def test_usuario_creado_por_otro_debe_cambiar(self):
+        uid = self.nuevo_docente()
+        self.assertTrue(db.debe_cambiar_password(uid))
+        db.cambiar_password(uid, "Propia#2026")
+        self.assertFalse(db.debe_cambiar_password(uid))
+        db.resetear_password(uid, self.id_admin)
+        self.assertTrue(db.debe_cambiar_password(uid))
+
+    def test_password_filtrada_obliga_a_cambiar(self):
+        uid = self.nuevo_docente()
+        db.cambiar_password(uid, "Propia#2026")
+        self.ejecutar("UPDATE Usuarios SET password_hash=? WHERE id_usuario=?", (HASH_FILTRADO, uid))
+        db.inicializar_db()
+        self.assertTrue(db.debe_cambiar_password(uid))
+
+
+class TestBloqueoPorIntentos(BaseTest):
+    def fallar(self, veces, username="admin"):
+        for _ in range(veces):
+            try:
+                db.login_usuario(username, "mala")
+            except db.CuentaBloqueada:
+                pass
+
+    def test_bloquea_al_quinto_intento_aunque_la_clave_sea_correcta(self):
+        self.fallar(db.MAX_INTENTOS_LOGIN - 1)
+        with self.assertRaises(db.CuentaBloqueada):
+            db.login_usuario("admin", "mala")
+        with self.assertRaises(db.CuentaBloqueada):
+            db.login_usuario("admin", PWD)
+
+    def test_bloqueo_vencido_reinicia_el_conteo(self):
+        self.fallar(db.MAX_INTENTOS_LOGIN)
+        pasado = (datetime.now() - timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+        self.ejecutar("UPDATE Usuarios SET bloqueado_hasta=? WHERE id_usuario=?", (pasado, self.id_admin))
+        self.assertIsNone(db.login_usuario("admin", "mala"))
+        self.assertTrue(db.login_usuario("admin", PWD))
+        self.assertEqual(self.ejecutar("SELECT intentos_fallidos, bloqueado_hasta FROM Usuarios "
+                                       "WHERE id_usuario=?", (self.id_admin,)), (0, None))
+
+    def test_admin_puede_levantar_el_bloqueo(self):
+        uid = self.nuevo_docente()
+        self.fallar(db.MAX_INTENTOS_LOGIN, "doc")
+        db.desbloquear_usuario(uid, self.id_admin)
+        self.assertTrue(db.login_usuario("doc", PWD))
+
+    def test_usuario_inexistente(self):
+        self.assertIsNone(db.login_usuario("nadie", "x"))
+
+
+class TestMigracionEsquema(BaseTest):
+    def test_base_antigua_recibe_columnas_de_seguridad(self):
+        db.DB_NAME = os.path.join(self.dir, "antigua.db")
+        conn = db.obtener_conexion()
+        conn.execute("""CREATE TABLE Usuarios (id_usuario INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, email TEXT UNIQUE,
+            p_nombre TEXT, p_apellido TEXT, estado INTEGER DEFAULT 1, usuario_crea INTEGER,
+            fecha_creacion TEXT, usuario_modifica INTEGER, fecha_modificacion TEXT)""")
+        conn.execute("INSERT INTO Usuarios (username, password_hash, p_nombre) VALUES ('viejo', ?, 'V')",
+                     (db._hash_sha256_legacy("Vieja#2020"),))
+        conn.commit()
+        conn.close()
+        db.inicializar_db()
+        self.assertEqual(db.login_usuario("viejo", "Vieja#2020"), (1, "V"))
+        self.assertFalse(db.debe_cambiar_password(1))
+
+
+class TestPermisos(BaseTest):
+    def test_permisos_por_defecto(self):
+        doc = db.obtener_permisos_usuario(self.nuevo_docente())
+        self.assertEqual(doc["configuracion"]["ver"], 0)
+        self.assertEqual(doc["roles"]["ver"], 0)
+        self.assertEqual(doc["asistencia"]["editar"], 1)
+        self.assertEqual(doc["asistencia"]["eliminar"], 0)
+        creador = db.obtener_permisos_usuario(self.id_admin)
+        self.assertTrue(all(v["ver"] and v["editar"] and v["eliminar"] for v in creador.values()))
+
+
+class TestGruposYAsistencia(BaseTest):
+    def setUp(self):
+        super().setUp()
+        db.insertar_centro("Centro", "Univ", self.id_admin)
+        db.insertar_anio("2026", self.id_admin)
+        db.insertar_asignatura("Matemática", "M1", self.id_admin)
+        db.insertar_turno("Mañana", "07:00", "09:00", self.id_admin)
+        self.grupo = db.insertar_grupo(1, 1, 1, 1, self.id_admin)
+        self.est = db.insertar_estudiante("001", "Ana", "Pérez", "", "", "", self.id_admin)
+
+    def test_reinscribir_estudiante_dado_de_baja(self):
+        self.assertTrue(db.inscribir_estudiante(self.grupo, self.est))
+        self.assertFalse(db.inscribir_estudiante(self.grupo, self.est))  # ya activo
+        id_ins = db.obtener_estudiantes_de_grupo(self.grupo)[0][0]
+        db.desinscribir_estudiante(id_ins)
+        self.assertEqual([r[0] for r in db.obtener_estudiantes_no_inscritos(self.grupo)], [self.est])
+        self.assertTrue(db.inscribir_estudiante(self.grupo, self.est))
+        self.assertEqual(db.obtener_estudiantes_de_grupo(self.grupo)[0][7], 1)
+        self.assertEqual(db.obtener_estudiantes_no_inscritos(self.grupo), [])
+
+    def test_registrar_asistencia_y_corregir(self):
+        id_s = db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])
+        self.assertIsNotNone(id_s)
+        self.assertIsNone(db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, []))
+        db.guardar_detalle_asistencia(id_s, [(self.est, "T", "")])
+        self.assertEqual(db.obtener_detalle_sesion(id_s)[0][5], "T")
+
+    def test_fallo_al_guardar_no_deja_sesion_vacia(self):
+        registros = [(self.est, "P", ""), (9999, "P", "")]  # 9999 no existe → falla la FK
+        with self.assertRaises(db.sqlite3.IntegrityError):
+            db.registrar_asistencia(self.grupo, "2026-10-17", "", self.id_admin, registros)
+        self.assertIsNone(db.obtener_sesion(self.grupo, "2026-10-17"))
+
+    def test_eliminar_sesion_borra_su_detalle(self):
+        id_s = db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])
+        db.eliminar_sesion(id_s)
+        self.assertIsNone(db.obtener_sesion(self.grupo, "2026-10-16"))
+        self.assertEqual(db.obtener_detalle_sesion(id_s), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

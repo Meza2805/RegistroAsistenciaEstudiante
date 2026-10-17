@@ -29,7 +29,7 @@ class HomeView(tk.Frame):
         desc_text = (
             "SPAE es una herramienta integral diseñada para optimizar el control de asistencia "
             "en entornos académicos diversos. Permite gestionar múltiples centros educativos, "
-            "facultades y grupos con una estructura organizada y profesional."
+            "asignaturas y grupos con una estructura organizada y profesional."
         )
         
         tk.Label(info_frame, text="Descripción del Sistema:", font=("Segoe UI", 11, "bold"), 
@@ -46,8 +46,8 @@ class HomeView(tk.Frame):
         # Definimos las funcionalidades clave
         features = [
             ("🏛️ Multicentro", "Gestión de carnés únicos por institución."),
-            ("📊 Reportes Pro", "Exportación directa a Excel con formato oficial."),
-            ("🏫 Control Total", "Manejo de horarios, aulas y grupos."),
+            ("📊 Historial", "Resumen de asistencia por sesión y por estado."),
+            ("🏫 Control Total", "Manejo de turnos, asignaturas y grupos."),
             ("👥 Estudiantes", "Ficha técnica completa y seguimiento.")
         ]
 

@@ -881,24 +881,6 @@ def verificar_carnet_duplicado(id_centro, num_carnet, excluir_id=None):
 
 # --- CRUD ASISTENCIA ---
 
-def crear_sesion(id_grupo, fecha, observaciones, id_usuario):
-    """Crea una nueva sesión de asistencia. Retorna id_sesion o None si ya existe."""
-    conn = obtener_conexion()
-    cursor = conn.cursor()
-    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        cursor.execute('''INSERT INTO SesionesAsistencia
-            (id_grupo, fecha, observaciones, usuario_crea, fecha_creacion)
-            VALUES (?, ?, ?, ?, ?)''',
-            (id_grupo, fecha, observaciones, id_usuario, ahora))
-        conn.commit()
-        return cursor.lastrowid
-    except sqlite3.IntegrityError:
-        return None
-    finally:
-        conn.close()
-
-
 def obtener_sesion(id_grupo, fecha):
     """Busca una sesión existente para ese grupo y fecha."""
     conn = obtener_conexion()
@@ -910,23 +892,50 @@ def obtener_sesion(id_grupo, fecha):
     return row  # (id_sesion, observaciones) o None
 
 
+def _upsert_detalle(conn, id_sesion, registros):
+    conn.executemany('''INSERT INTO DetalleAsistencia
+        (id_sesion, id_estudiante, estado_asistencia, observacion)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(id_sesion, id_estudiante)
+        DO UPDATE SET estado_asistencia=excluded.estado_asistencia,
+                      observacion=excluded.observacion''',
+        [(id_sesion, id_est, estado, obs) for id_est, estado, obs in registros])
+
+
 def guardar_detalle_asistencia(id_sesion, registros):
     """
     registros: lista de (id_estudiante, estado_asistencia, observacion)
-    Usa INSERT OR REPLACE para soportar correcciones.
+    Usa un upsert para soportar correcciones. Todo o nada (una transacción).
     """
     conn = obtener_conexion()
-    cursor = conn.cursor()
-    for id_est, estado, obs in registros:
-        cursor.execute('''INSERT INTO DetalleAsistencia
-            (id_sesion, id_estudiante, estado_asistencia, observacion)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(id_sesion, id_estudiante)
-            DO UPDATE SET estado_asistencia=excluded.estado_asistencia,
-                          observacion=excluded.observacion''',
-            (id_sesion, id_est, estado, obs))
-    conn.commit()
-    conn.close()
+    try:
+        with conn:  # commit al terminar, rollback si algo falla
+            _upsert_detalle(conn, id_sesion, registros)
+    finally:
+        conn.close()
+
+
+def registrar_asistencia(id_grupo, fecha, observaciones, id_usuario, registros):
+    """
+    Crea la sesión y todo su detalle en una sola transacción, para que un fallo
+    a mitad del guardado no deje una sesión vacía. Retorna id_sesion o None si ya existe.
+    """
+    conn = obtener_conexion()
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with conn:  # Cualquier error en el detalle deshace también la sesión
+            try:
+                cursor = conn.execute('''INSERT INTO SesionesAsistencia
+                    (id_grupo, fecha, observaciones, usuario_crea, fecha_creacion)
+                    VALUES (?, ?, ?, ?, ?)''',
+                    (id_grupo, fecha, observaciones, id_usuario, ahora))
+            except sqlite3.IntegrityError:
+                return None  # Ya existe una sesión para ese grupo y fecha
+            id_sesion = cursor.lastrowid
+            _upsert_detalle(conn, id_sesion, registros)
+        return id_sesion
+    finally:
+        conn.close()
 
 
 def obtener_detalle_sesion(id_sesion):
@@ -992,11 +1001,12 @@ def obtener_resumen_estudiante(id_grupo, id_estudiante):
 def eliminar_sesion(id_sesion):
     """Elimina una sesión y todos sus detalles (borrado físico, solo para corrección)."""
     conn = obtener_conexion()
-    cursor = conn.cursor()
-    cursor.execute('DELETE FROM DetalleAsistencia WHERE id_sesion=?', (id_sesion,))
-    cursor.execute('DELETE FROM SesionesAsistencia WHERE id_sesion=?', (id_sesion,))
-    conn.commit()
-    conn.close()
+    try:
+        with conn:
+            conn.execute('DELETE FROM DetalleAsistencia WHERE id_sesion=?', (id_sesion,))
+            conn.execute('DELETE FROM SesionesAsistencia WHERE id_sesion=?', (id_sesion,))
+    finally:
+        conn.close()
 
 
 
