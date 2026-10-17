@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 
 MODULOS_LABELS = {
     "configuracion": ("⚙️", "Configuración"),
@@ -173,6 +174,8 @@ class RolesView(tk.Frame):
         return ""
 
     def _abrir_form_rol(self, id_rol=None):
+        if not verificar_permiso(self.usuario_id, "roles", "editar"):
+            return
         FormRol(self, self.usuario_id, id_rol, self._cargar_roles)
 
     def _editar_rol(self):
@@ -188,6 +191,8 @@ class RolesView(tk.Frame):
         self._cargar_permisos_para(id_r)
 
     def _toggle_estado_rol(self):
+        if not verificar_permiso(self.usuario_id, "roles", "eliminar"):
+            return
         id_r = self._get_rol_seleccionado()
         if not id_r:
             return
@@ -345,6 +350,8 @@ class RolesView(tk.Frame):
                 self._perm_vars[mod]["eliminar"].set(bool(vals["eliminar"]))
 
     def _guardar_permisos(self):
+        if not verificar_permiso(self.usuario_id, "roles", "editar"):
+            return
         id_r = self._rol_id_actual()
         if not id_r:
             messagebox.showwarning("Atención", "Seleccione un rol primero.")

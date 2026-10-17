@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 import re
 
 class TurnosView(ttk.Frame):
@@ -153,6 +154,8 @@ class TurnosView(ttk.Frame):
             self.tabla.insert("", tk.END, values=datos)
 
     def guardar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         nom = self.ent_nombre.get().strip().upper()
         if not nom:
             messagebox.showwarning("Atención", "Ingrese el nombre del turno."); return
@@ -185,6 +188,8 @@ class TurnosView(ttk.Frame):
             messagebox.showerror("Error", str(e))
 
     def preparar_edicion(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel: return
         v = self.tabla.item(sel)['values']
@@ -204,6 +209,8 @@ class TurnosView(ttk.Frame):
         self.btn_cancel.pack(fill="x", padx=30, pady=5)
 
     def eliminar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "eliminar"):
+            return
         sel = self.tabla.selection()
         if not sel: return
         v = self.tabla.item(sel)['values']

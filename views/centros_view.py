@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 
 class CentrosView(ttk.Frame):
     def __init__(self, parent, usuario_id):
@@ -119,6 +120,8 @@ class CentrosView(ttk.Frame):
             self.tabla.insert("", tk.END, values=datos_fila, tags=(tag,))
 
     def activar_registro(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "eliminar"):
+            return
         sel = self.tabla.selection()
         if not sel:
             messagebox.showwarning("Atención", "Seleccione un registro desactivado.")
@@ -132,6 +135,8 @@ class CentrosView(ttk.Frame):
             self.cargar_datos()
 
     def guardar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         nom = self.ent_nombre.get().strip()
         uni = self.ent_univ.get().strip()
 
@@ -162,6 +167,8 @@ class CentrosView(ttk.Frame):
             messagebox.showerror("Error", str(e))
 
     def preparar_edicion(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel:
             messagebox.showwarning("Atención", "Seleccione una fila.")
@@ -177,6 +184,8 @@ class CentrosView(ttk.Frame):
         self.btn_cancel.pack(fill="x", padx=30, pady=5)
 
     def eliminar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "eliminar"):
+            return
         sel = self.tabla.selection()
         if not sel: return
         valores = self.tabla.item(sel)['values']

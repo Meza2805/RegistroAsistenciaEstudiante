@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 from datetime import datetime
 
 class AniosLectivosView(ttk.Frame):
@@ -126,6 +127,8 @@ class AniosLectivosView(ttk.Frame):
             self.tabla.insert("", tk.END, values=datos_fila, tags=(tag,))
 
     def guardar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         etiq = self.ent_etiqueta.get().strip()
         
         if not etiq:
@@ -168,6 +171,8 @@ class AniosLectivosView(ttk.Frame):
             messagebox.showerror("Error", str(e))
 
     def preparar_edicion(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel: 
             messagebox.showwarning("Atención", "Seleccione un registro.")
@@ -181,6 +186,8 @@ class AniosLectivosView(ttk.Frame):
         self.btn_cancel.pack(fill="x", padx=30, pady=5)
 
     def eliminar_datos(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "eliminar"):
+            return
         sel = self.tabla.selection()
         if not sel: return
         valores = self.tabla.item(sel)['values']
@@ -190,6 +197,8 @@ class AniosLectivosView(ttk.Frame):
             self.cargar_datos()
 
     def activar_registro(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "eliminar"):
+            return
         sel = self.tabla.selection()
         if not sel: return
         valores = self.tabla.item(sel)['values']
@@ -199,6 +208,8 @@ class AniosLectivosView(ttk.Frame):
             self.cargar_datos()
 
     def marcar_como_actual(self):
+        if not verificar_permiso(self.usuario_id, "configuracion", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel:
             messagebox.showwarning("Atención", "Seleccione el año.")

@@ -2,9 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import re
 import database
-
-# Roles que pueden gestionar usuarios
-ROLES_GESTORES = {"Admin", "Creador"}
+from views.permisos import tiene_permiso, verificar_permiso
 
 
 # =============================================================================
@@ -16,7 +14,8 @@ class UsuariosView(tk.Frame):
         super().__init__(parent, bg="#f1f2f6")
         self.usuario_id  = usuario_id
         self.rol_actual  = database.obtener_rol_usuario(usuario_id)
-        self.es_gestor   = self.rol_actual in ROLES_GESTORES
+        self.puede_ver   = tiene_permiso(usuario_id, "usuarios", "ver")
+        self.es_gestor   = tiene_permiso(usuario_id, "usuarios", "editar")
         self._setup_ui()
 
     def _setup_ui(self):
@@ -46,10 +45,11 @@ class UsuariosView(tk.Frame):
         self.tab_usuarios = tk.Frame(self.notebook, bg="white")
         self.tab_mi_cuenta = tk.Frame(self.notebook, bg="white")
 
-        self.notebook.add(self.tab_usuarios,  text="  👥  Usuarios  ")
+        # La lista de usuarios requiere permiso; "Mi Cuenta" está disponible para todos
+        if self.puede_ver:
+            self.notebook.add(self.tab_usuarios,  text="  👥  Usuarios  ")
+            self._build_tab_usuarios()
         self.notebook.add(self.tab_mi_cuenta, text="  🔑  Mi Cuenta  ")
-
-        self._build_tab_usuarios()
         self._build_tab_mi_cuenta()
 
     # =========================================================================
@@ -158,16 +158,32 @@ class UsuariosView(tk.Frame):
         return int(sel[0])
 
     def _nuevo_usuario(self):
+        if not verificar_permiso(self.usuario_id, "usuarios", "editar"):
+            return
         FormUsuario(self, self.usuario_id, id_usuario=None, callback=self._cargar_usuarios)
 
     def _editar_usuario(self):
+        if not verificar_permiso(self.usuario_id, "usuarios", "editar"):
+            return
         id_u = self._get_seleccionado()
         if id_u:
             FormUsuario(self, self.usuario_id, id_usuario=id_u, callback=self._cargar_usuarios)
 
+    def _puede_gestionar(self, id_u):
+        """Solo un 'Creador' puede resetear o bloquear a otro 'Creador'."""
+        if self.rol_actual != "Creador" and database.obtener_rol_usuario(id_u) == "Creador":
+            messagebox.showerror("Acceso denegado",
+                                 "Solo un usuario 'Creador' puede gestionar a otro 'Creador'.")
+            return False
+        return True
+
     def _resetear_password(self):
+        if not verificar_permiso(self.usuario_id, "usuarios", "editar"):
+            return
         id_u = self._get_seleccionado()
         if not id_u:
+            return
+        if not self._puede_gestionar(id_u):
             return
         if id_u == self.usuario_id:
             messagebox.showwarning("Atención",
@@ -177,19 +193,22 @@ class UsuariosView(tk.Frame):
         uname = next((r[1] for r in self._usuarios_data if r[0] == id_u), "")
         if not messagebox.askyesno("Confirmar Reset",
                 f"¿Resetear la contraseña de '{uname}'?\n\n"
-                f"La nueva contraseña será:\n"
-                f"  {database.PASSWORD_TEMPORAL}\n\n"
+                "Se generará una contraseña temporal aleatoria.\n"
                 "El usuario deberá cambiarla en su próximo inicio de sesión.",
                 icon="warning"):
             return
-        database.resetear_password(id_u, self.usuario_id)
+        password_temp = database.resetear_password(id_u, self.usuario_id)
         # Mostrar ventana de confirmación con contraseña temporal visible
-        VentanaPasswordTemporal(self, uname, database.PASSWORD_TEMPORAL)
+        VentanaPasswordTemporal(self, uname, password_temp)
         self._cargar_usuarios()
 
     def _toggle_bloqueo(self):
+        if not verificar_permiso(self.usuario_id, "usuarios", "eliminar"):
+            return
         id_u = self._get_seleccionado()
         if not id_u:
+            return
+        if not self._puede_gestionar(id_u):
             return
         if id_u == self.usuario_id:
             messagebox.showwarning("Atención", "No puede bloquearse a sí mismo.")
@@ -287,10 +306,17 @@ class UsuariosView(tk.Frame):
                                    "Complete todos los campos.", parent=self)
             return
 
-        # Verificar contraseña actual
-        if not database.login_usuario(
+        # Verificar contraseña actual (cuenta para el límite de intentos fallidos)
+        try:
+            valida = database.login_usuario(
                 next(r[1] for r in database.obtener_todos_usuarios()
-                     if r[0] == self.usuario_id), actual):
+                     if r[0] == self.usuario_id), actual)
+        except database.CuentaBloqueada as e:
+            messagebox.showerror("Cuenta Bloqueada",
+                                 f"Demasiados intentos fallidos.\n"
+                                 f"Intente de nuevo en {e.minutos} minuto(s).", parent=self)
+            return
+        if not valida:
             messagebox.showerror("Error",
                                  "La contraseña actual es incorrecta.", parent=self)
             return
@@ -360,7 +386,10 @@ class FormUsuario(tk.Toplevel):
             self._precargar()
 
     def _cargar_roles(self):
-        self.roles_lista = [(r[0], r[1]) for r in database.obtener_todos_roles() if r[3]]
+        # Solo un 'Creador' puede otorgar el rol 'Creador' (evita escalar privilegios)
+        self.es_creador = database.obtener_rol_usuario(self.usuario_id_sesion) == "Creador"
+        self.roles_lista = [(r[0], r[1]) for r in database.obtener_todos_roles()
+                            if r[3] and (self.es_creador or r[1] != "Creador")]
 
     def _build_ui(self):
         titulo = "✏  Editar Usuario" if self.editando else "➕  Nuevo Usuario"
@@ -483,6 +512,18 @@ class FormUsuario(tk.Toplevel):
         uname = self.var_uname.get().strip()
         email = self.var_email.get().strip()
         id_rol = self._get_id_rol()
+
+        # Reglas de seguridad sobre roles
+        if self.editando:
+            if not self.es_creador and database.obtener_rol_usuario(self.id_usuario) == "Creador":
+                messagebox.showerror("Acceso denegado",
+                                     "Solo un usuario 'Creador' puede modificar a otro 'Creador'.", parent=self)
+                return
+            if (self.id_usuario == self.usuario_id_sesion and
+                    id_rol != database.obtener_rol_id_usuario(self.id_usuario)):
+                messagebox.showerror("Acceso denegado",
+                                     "No puede cambiar su propio rol.", parent=self)
+                return
 
         # Validaciones
         if not pnom:

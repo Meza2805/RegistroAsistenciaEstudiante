@@ -6,6 +6,7 @@ from views.asignaturas_view import AsignaturasView
 from views.turnos_view import TurnosView
 from views.roles_view import RolesView
 from views.usuarios_view import UsuariosView
+from views.permisos import tiene_permiso
 
 class ConfiguracionView(tk.Frame):
     def __init__(self, parent, usuario_id):
@@ -36,17 +37,21 @@ class ConfiguracionView(tk.Frame):
 
         # --- DEFINICIÓN DE OPCIONES ACTUALIZADA ---
         # Ahora todas las opciones principales están vinculadas a sus métodos
+        # El último valor es el módulo de permisos requerido para "ver" (None = todos,
+        # Usuarios siempre se muestra porque incluye la pestaña "Mi Cuenta")
         self.menu_options = [
-            ("Sedes / Centros",   "centros",   "🏢", self.mostrar_centros),
-            ("Años Lectivos",     "anios",     "📅", self.mostrar_anios),
-            ("Asignaturas",       "materias",  "📚", self.mostrar_asignaturas),
-            ("Turnos / Horarios", "turnos",    "🕒", self.mostrar_turnos),
-            ("Roles y Permisos",  "roles",     "🔐", self.mostrar_roles),
-            ("Usuarios",          "usuarios",  "👤", self.mostrar_usuarios),
+            ("Sedes / Centros",   "centros",   "🏢", self.mostrar_centros,     "configuracion"),
+            ("Años Lectivos",     "anios",     "📅", self.mostrar_anios,       "configuracion"),
+            ("Asignaturas",       "materias",  "📚", self.mostrar_asignaturas, "configuracion"),
+            ("Turnos / Horarios", "turnos",    "🕒", self.mostrar_turnos,      "configuracion"),
+            ("Roles y Permisos",  "roles",     "🔐", self.mostrar_roles,       "roles"),
+            ("Usuarios",          "usuarios",  "👤", self.mostrar_usuarios,    None),
         ]
+        self.menu_options = [op for op in self.menu_options
+                             if op[4] is None or tiene_permiso(self.usuario_id, op[4], "ver")]
 
         # Creación dinámica de botones en el sidebar
-        for text, key, icon, command in self.menu_options:
+        for text, key, icon, command, _ in self.menu_options:
             btn = tk.Button(self.sidebar, text=f"{icon}   {text}", font=("Segoe UI", 10),
                             relief="flat", bg="#2f3640", fg="#95a5a6",
                             anchor="w", padx=20, pady=12, cursor="hand2",
@@ -59,8 +64,8 @@ class ConfiguracionView(tk.Frame):
         self.work_area = tk.Frame(self, bg="white")
         self.work_area.pack(side="right", expand=True, fill="both")
         
-        # Vista inicial por defecto
-        self.mostrar_centros()
+        # Vista inicial: la primera sección permitida
+        self.menu_options[0][3]()
 
     # =========================================================================
     # LÓGICA DE NAVEGACIÓN Y UI

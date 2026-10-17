@@ -29,6 +29,19 @@ Este proyecto utiliza un stack tecnológico enfocado en la portabilidad y el ren
 
 ---
 
+## 🐧 Instalación en Linux Mint / Ubuntu
+
+```bash
+git clone <url-del-repositorio> && cd RegistroAsistenciaEstudiante
+./instalar.sh
+```
+
+El instalador agrega `python3-tk` si falta (pide contraseña de `sudo`), copia la app a `~/.local/share/spae/app`, crea el comando `spae` y un acceso directo en el menú. La base de datos se guarda en `~/.local/share/spae/asistencia_escolar.db` y se conserva al reinstalar o actualizar.
+
+Para desinstalar: `./desinstalar.sh` (añada `--purgar` para borrar también la base de datos).
+
+---
+
 ## 📊 Diseño de la Base de Datos
 
 El sistema se basa en un modelo relacional optimizado para la escalabilidad. A continuación, se presenta el diagrama de entidad-relación:

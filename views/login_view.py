@@ -48,7 +48,6 @@ class LoginView(tk.Toplevel):
         self.ent_user = tk.Entry(form_frame, font=("Segoe UI", 12), relief="flat", bg="#f1f2f6", highlightthickness=1)
         self.ent_user.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
         self.ent_user.pack(fill="x", pady=(5, 15), ipady=5)
-        self.ent_user.insert(0, "RafaelTeach") 
 
         # --- CONTRASEÑA (ESTILO WEB) ---
         tk.Label(form_frame, text="Contraseña", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
@@ -66,7 +65,7 @@ class LoginView(tk.Toplevel):
                                  cursor="hand2", command=self.toggle_password, bd=0)
         self.btn_ojo.pack(side="right", padx=5)
         
-        self.ent_pass.focus()
+        self.ent_user.focus()
 
         # --- BOTONES DE ACCIÓN ---
         # Botón Entrar
@@ -101,20 +100,101 @@ class LoginView(tk.Toplevel):
 
     def intentar_login(self):
         user = self.ent_user.get().strip()
-        pssw = self.ent_pass.get().strip()
+        pssw = self.ent_pass.get()  # La contraseña no se recorta: los espacios son válidos
 
         if not user or not pssw:
             messagebox.showwarning("Atención", "Ingrese sus credenciales completas.")
             return
 
-        resultado = database.login_usuario(user, pssw)
+        try:
+            resultado = database.login_usuario(user, pssw)
+        except database.CuentaBloqueada as e:
+            messagebox.showerror("Cuenta Bloqueada",
+                                 f"Demasiados intentos fallidos.\n"
+                                 f"Intente de nuevo en {e.minutos} minuto(s).")
+            self.ent_pass.delete(0, tk.END)
+            return
 
         if resultado:
             id_u, nombre = resultado
-            messagebox.showinfo("Acceso Concedido", f"Bienvenido, {nombre}")
-            self.on_success(id_u, nombre) 
-            self.destroy() 
+            if database.debe_cambiar_password(id_u):
+                # Contraseña temporal: debe cambiarla antes de entrar al sistema
+                CambioPasswordObligatorio(self, id_u, pssw, lambda: self._entrar(id_u, nombre))
+                return
+            self._entrar(id_u, nombre)
         else:
             messagebox.showerror("Error de Acceso", "Usuario o contraseña incorrectos.")
             self.ent_pass.delete(0, tk.END)
             self.ent_pass.focus()
+
+    def _entrar(self, id_u, nombre):
+        messagebox.showinfo("Acceso Concedido", f"Bienvenido, {nombre}")
+        self.on_success(id_u, nombre)
+        self.destroy()
+
+
+class CambioPasswordObligatorio(tk.Toplevel):
+    """Obliga a reemplazar una contraseña temporal antes de entrar al sistema."""
+    def __init__(self, parent, id_usuario, password_actual, on_success):
+        super().__init__(parent)
+        self.id_usuario = id_usuario
+        self.password_actual = password_actual
+        self.on_success = on_success
+        self.title("Cambio de Contraseña Obligatorio")
+        self.resizable(False, False)
+        self.configure(bg="white")
+
+        w, h = 400, 400
+        self.geometry(f"{w}x{h}+{(self.winfo_screenwidth()-w)//2}+{(self.winfo_screenheight()-h)//2}")
+        self.transient(parent)
+        self.grab_set()
+        self.focus_force()
+
+        tk.Label(self, text="🔒  Cambie su contraseña", bg="#e67e22", fg="white",
+                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=12)
+        tk.Label(self, text="Su contraseña fue asignada por un administrador.\n"
+                            "Debe definir una nueva para continuar.",
+                 bg="white", fg="#7f8c8d", font=("Segoe UI", 9)).pack(pady=(15, 10))
+
+        form = tk.Frame(self, bg="white", padx=40)
+        form.pack(fill="x")
+        self.ent_nueva = self._campo(form, "Nueva contraseña")
+        self.ent_confirma = self._campo(form, "Confirmar contraseña")
+        tk.Label(form, text="Mín. 8 caracteres, con mayúscula, minúscula, número y carácter especial.",
+                 bg="white", fg="#95a5a6", font=("Segoe UI", 8), wraplength=320,
+                 justify="left").pack(anchor="w")
+
+        tk.Button(self, text="GUARDAR Y ENTRAR", bg="#27ae60", fg="white",
+                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2",
+                  command=self._guardar).pack(fill="x", padx=40, pady=(15, 5), ipady=6)
+        tk.Button(self, text="Cancelar", bg="white", fg="#95a5a6", font=("Segoe UI", 9),
+                  relief="flat", cursor="hand2", command=self.destroy).pack()
+
+        self.ent_nueva.focus()
+        self.bind('<Return>', lambda e: self._guardar())
+
+    def _campo(self, parent, texto):
+        tk.Label(parent, text=texto, bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        ent = tk.Entry(parent, font=("Segoe UI", 11), relief="flat", bg="#f1f2f6",
+                       highlightthickness=1, show="●")
+        ent.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
+        ent.pack(fill="x", pady=(3, 10), ipady=4)
+        return ent
+
+    def _guardar(self):
+        from views.usuarios_view import UsuariosView
+        nueva, confirma = self.ent_nueva.get(), self.ent_confirma.get()
+        error = UsuariosView._validar_password(nueva)
+        if error:
+            messagebox.showwarning("Contraseña inválida", error, parent=self)
+            return
+        if nueva != confirma:
+            messagebox.showwarning("Atención", "Las contraseñas no coinciden.", parent=self)
+            return
+        if nueva == self.password_actual:
+            messagebox.showwarning("Atención", "La nueva contraseña debe ser diferente a la temporal.",
+                                   parent=self)
+            return
+        database.cambiar_password(self.id_usuario, nueva)
+        self.destroy()
+        self.on_success()

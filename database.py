@@ -1,28 +1,86 @@
 import sqlite3
 import os
 import hashlib
-from datetime import datetime
+import hmac
+import secrets
+import string
+from datetime import datetime, timedelta
 
 
 # =============================================================================
 # SEGURIDAD - HASHING DE CONTRASEÑAS
 # =============================================================================
 
+PBKDF2_PREFIJO = "pbkdf2_sha256"
+PBKDF2_ITERACIONES = 600_000  # Recomendación OWASP para PBKDF2-HMAC-SHA256
+
+
+def _pbkdf2(password: str, salt: bytes, iteraciones: int) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iteraciones).hex()
+
+
 def hashear_password(password: str) -> str:
     """
-    Convierte una contraseña en texto plano a un hash SHA-256.
-    Usa un salt fijo por aplicación + el propio texto para mayor seguridad local.
+    Hash PBKDF2-SHA256 con sal aleatoria por usuario.
+    Formato almacenado: pbkdf2_sha256$<iteraciones>$<sal_hex>$<hash_hex>
     """
-    SALT = "SPAE_RafaelTeach_2024"  # Salt interno de la app
-    texto = f"{SALT}{password}{SALT}"
-    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+    salt = secrets.token_bytes(16)
+    return f"{PBKDF2_PREFIJO}${PBKDF2_ITERACIONES}${salt.hex()}${_pbkdf2(password, salt, PBKDF2_ITERACIONES)}"
 
 
-def es_hash(valor: str) -> bool:
-    """Detecta si un string ya es un hash SHA-256 (64 chars hexadecimales)."""
+def _hash_sha256_legacy(password: str) -> str:
+    """Formato antiguo (SHA-256 con sal fija). Solo para verificar y migrar."""
+    salt = "SPAE_RafaelTeach_2024"
+    return hashlib.sha256(f"{salt}{password}{salt}".encode("utf-8")).hexdigest()
+
+
+def es_hash_legacy(valor: str) -> bool:
+    """Detecta un hash SHA-256 antiguo (64 chars hexadecimales)."""
     return len(valor) == 64 and all(c in "0123456789abcdef" for c in valor.lower())
 
-DB_NAME = "asistencia_escolar.db"
+
+def verificar_password(password: str, almacenado: str) -> bool:
+    """Compara en tiempo constante contra cualquiera de los formatos soportados."""
+    if almacenado.startswith(PBKDF2_PREFIJO + "$"):
+        try:
+            _, iteraciones, salt_hex, hash_hex = almacenado.split("$")
+            calculado = _pbkdf2(password, bytes.fromhex(salt_hex), int(iteraciones))
+        except ValueError:
+            return False
+        return hmac.compare_digest(calculado, hash_hex)
+    if es_hash_legacy(almacenado):
+        return hmac.compare_digest(_hash_sha256_legacy(password), almacenado.lower())
+    return hmac.compare_digest(password.encode("utf-8"), almacenado.encode("utf-8"))  # texto plano antiguo
+
+
+def necesita_rehash(almacenado: str) -> bool:
+    """True si el hash no usa el formato/iteraciones actuales."""
+    if not almacenado.startswith(PBKDF2_PREFIJO + "$"):
+        return True
+    try:
+        return int(almacenado.split("$")[1]) < PBKDF2_ITERACIONES
+    except (IndexError, ValueError):
+        return True
+
+def _ruta_datos():
+    """Carpeta de datos del usuario (fuera del código, sobrevive a reinstalaciones)."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA", os.path.expanduser("~"))
+    else:
+        base = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    ruta = os.path.join(base, "spae")
+    os.makedirs(ruta, mode=0o700, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(ruta, 0o700)  # Datos personales: solo accesibles por el usuario dueño
+    return ruta
+
+DB_NAME = os.path.join(_ruta_datos(), "asistencia_escolar.db")
+
+# Migración: si existe una DB antigua junto al código, se copia a la nueva ubicación
+_DB_LEGACY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asistencia_escolar.db")
+if not os.path.exists(DB_NAME) and os.path.exists(_DB_LEGACY):
+    import shutil
+    shutil.copy2(_DB_LEGACY, DB_NAME)
 
 def obtener_conexion():
     conn = sqlite3.connect(DB_NAME)
@@ -43,6 +101,8 @@ def inicializar_db(recrear=False):
 
     conn = obtener_conexion()
     cursor = conn.cursor()
+    if os.name != "nt":
+        os.chmod(DB_NAME, 0o600)  # Lectura/escritura solo para el usuario dueño
 
     # --- TABLA: USUARIOS ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS Usuarios (
@@ -56,8 +116,26 @@ def inicializar_db(recrear=False):
         usuario_crea INTEGER,
         fecha_creacion TEXT,
         usuario_modifica INTEGER,
-        fecha_modificacion TEXT
+        fecha_modificacion TEXT,
+        debe_cambiar_password INTEGER DEFAULT 0,
+        intentos_fallidos INTEGER DEFAULT 0,
+        bloqueado_hasta TEXT
     )''')
+
+    # Migración: columnas de seguridad para bases creadas con versiones anteriores
+    cursor.execute("PRAGMA table_info(Usuarios)")
+    columnas = {fila[1] for fila in cursor.fetchall()}
+    for columna, definicion in [("debe_cambiar_password", "INTEGER DEFAULT 0"),
+                                ("intentos_fallidos", "INTEGER DEFAULT 0"),
+                                ("bloqueado_hasta", "TEXT")]:
+        if columna not in columnas:
+            cursor.execute(f"ALTER TABLE Usuarios ADD COLUMN {columna} {definicion}")
+
+    # La contraseña del antiguo usuario semilla quedó publicada en el historial de git:
+    # si alguna cuenta aún la usa (se reconoce por su hash SHA-256 antiguo), se exige cambiarla.
+    HASH_PASSWORD_FILTRADA = "9bf4dd1573afc0a8d975974440acf1527b234a105d20dd1431a32d10c0c94ec5"
+    cursor.execute("UPDATE Usuarios SET debe_cambiar_password=1 WHERE password_hash=?",
+                   (HASH_PASSWORD_FILTRADA,))
 
     # --- TABLA: ROLES ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS Roles (
@@ -256,14 +334,8 @@ def inicializar_db(recrear=False):
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Docente', 'Gestión de asistencia')")
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Creador', 'Nivel máximo de acceso al sistema')")
     
-    fecha_hoy = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    password_hasheada = hashear_password("Mezapineda1993#$%")
-    cursor.execute('''INSERT OR IGNORE INTO Usuarios (username, password_hash, email, p_nombre, estado, fecha_creacion) 
-                      VALUES ('RafaelTeach', ?, 'rafael@teach.com', 'Rafael Meza', 1, ?)''', (password_hasheada, fecha_hoy,))
-    
-    cursor.execute('''INSERT OR IGNORE INTO UsuarioRoles (id_usuario, id_rol, fecha_asignacion)
-                      SELECT u.id_usuario, r.id_rol, ? FROM Usuarios u, Roles r 
-                      WHERE u.username = 'RafaelTeach' AND r.nombre_rol = 'Creador' ''', (fecha_hoy,))
+    # El usuario administrador inicial se crea desde la app en el primer arranque
+    # (ver crear_usuario_inicial), nunca con credenciales fijas en el código.
 
     # --- SEMILLAS: PERMISOS POR ROL ---
     MODULOS = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles"]
@@ -300,49 +372,83 @@ def inicializar_db(recrear=False):
     conn.close()
 
 # --- SEGURIDAD ---
+MAX_INTENTOS_LOGIN = 5
+MINUTOS_BLOQUEO = 5
+_HASH_FICTICIO = None
+
+
+class CuentaBloqueada(Exception):
+    """La cuenta superó el máximo de intentos fallidos y está bloqueada temporalmente."""
+    def __init__(self, minutos):
+        super().__init__(f"Cuenta bloqueada por {minutos} minuto(s).")
+        self.minutos = minutos
+
+
 def login_usuario(username, password):
     """
-    Autentica un usuario. Compara el hash de la contraseña ingresada
-    contra el hash almacenado en la base de datos.
-    Incluye migración automática si encuentra una contraseña en texto plano.
+    Autentica un usuario contra el hash almacenado.
+    - Tras MAX_INTENTOS_LOGIN fallos seguidos, bloquea la cuenta MINUTOS_BLOQUEO minutos
+      (lanza CuentaBloqueada mientras dure, aunque la contraseña sea correcta).
+    - Si la contraseña está en un formato antiguo (texto plano o SHA-256 con sal fija),
+      se migra automáticamente a PBKDF2 tras un login correcto.
     """
+    global _HASH_FICTICIO
     conn = obtener_conexion()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id_usuario, p_nombre, password_hash FROM Usuarios WHERE username = ? AND estado = 1",
+        '''SELECT id_usuario, p_nombre, password_hash, intentos_fallidos, bloqueado_hasta
+           FROM Usuarios WHERE username = ? AND estado = 1''',
         (username,)
     )
     user = cursor.fetchone()
 
     if not user:
         conn.close()
+        # Mismo costo que un usuario real, para no revelar qué usuarios existen
+        if _HASH_FICTICIO is None:
+            _HASH_FICTICIO = hashear_password(secrets.token_hex(8))
+        verificar_password(password, _HASH_FICTICIO)
         return None
 
-    id_usuario, p_nombre, password_hash_db = user
+    id_usuario, p_nombre, password_hash_db, intentos, bloqueado_hasta = user
+    ahora = datetime.now()
 
-    # --- Migración automática de contraseñas legacy (texto plano) ---
-    if not es_hash(password_hash_db):
-        # La contraseña en DB es texto plano (instalación antigua)
-        if password == password_hash_db:
-            # Credenciales correctas → migrar al hash
-            nuevo_hash = hashear_password(password)
-            cursor.execute(
-                "UPDATE Usuarios SET password_hash = ? WHERE id_usuario = ?",
-                (nuevo_hash, id_usuario)
-            )
-            conn.commit()
+    if bloqueado_hasta:
+        hasta = datetime.strptime(bloqueado_hasta, "%Y-%m-%d %H:%M:%S")
+        if hasta > ahora:
             conn.close()
-            return (id_usuario, p_nombre)
-        else:
-            conn.close()
-            return None
+            raise CuentaBloqueada(int((hasta - ahora).total_seconds() // 60) + 1)
+        intentos = 0  # El bloqueo anterior ya venció: el conteo empieza de nuevo
 
-    # --- Flujo normal: comparar hash ---
-    hash_ingresado = hashear_password(password)
+    if not verificar_password(password, password_hash_db):
+        intentos = (intentos or 0) + 1
+        hasta = None
+        if intentos >= MAX_INTENTOS_LOGIN:
+            hasta = (ahora + timedelta(minutes=MINUTOS_BLOQUEO)).strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute("UPDATE Usuarios SET intentos_fallidos=?, bloqueado_hasta=? WHERE id_usuario=?",
+                       (intentos, hasta, id_usuario))
+        conn.commit()
+        conn.close()
+        if hasta:
+            raise CuentaBloqueada(MINUTOS_BLOQUEO)
+        return None
+
+    nuevo_hash = hashear_password(password) if necesita_rehash(password_hash_db) else password_hash_db
+    cursor.execute('''UPDATE Usuarios SET password_hash=?, intentos_fallidos=0, bloqueado_hasta=NULL
+                      WHERE id_usuario=?''', (nuevo_hash, id_usuario))
+    conn.commit()
     conn.close()
-    if hash_ingresado == password_hash_db:
-        return (id_usuario, p_nombre)
-    return None
+    return (id_usuario, p_nombre)
+
+
+def debe_cambiar_password(id_usuario):
+    """True si el usuario tiene una contraseña asignada por otro (temporal) y debe cambiarla."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute("SELECT debe_cambiar_password FROM Usuarios WHERE id_usuario=?", (id_usuario,))
+    row = cursor.fetchone()
+    conn.close()
+    return bool(row and row[0])
 
 
 def cambiar_password(id_usuario, password_nueva):
@@ -352,7 +458,8 @@ def cambiar_password(id_usuario, password_nueva):
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     nuevo_hash = hashear_password(password_nueva)
     cursor.execute(
-        "UPDATE Usuarios SET password_hash = ?, fecha_modificacion = ? WHERE id_usuario = ?",
+        '''UPDATE Usuarios SET password_hash = ?, fecha_modificacion = ?, debe_cambiar_password = 0
+           WHERE id_usuario = ?''',
         (nuevo_hash, ahora, id_usuario)
     )
     conn.commit()
@@ -363,7 +470,7 @@ def migrar_passwords_planas():
     """
     Utilidad de mantenimiento: recorre todos los usuarios y hashea
     las contraseñas que aún estén en texto plano.
-    Llámala una sola vez si tenías una DB con contraseñas sin hashear.
+    (Los hashes SHA-256 antiguos se migran solos en el siguiente login.)
     """
     conn = obtener_conexion()
     cursor = conn.cursor()
@@ -371,7 +478,7 @@ def migrar_passwords_planas():
     usuarios = cursor.fetchall()
     migrados = 0
     for id_u, pwd in usuarios:
-        if not es_hash(pwd):
+        if not pwd.startswith(PBKDF2_PREFIJO + "$") and not es_hash_legacy(pwd):
             nuevo_hash = hashear_password(pwd)
             cursor.execute(
                 "UPDATE Usuarios SET password_hash = ? WHERE id_usuario = ?",
@@ -381,6 +488,28 @@ def migrar_passwords_planas():
     conn.commit()
     conn.close()
     print(f">>> Migración completa: {migrados} contraseña(s) hasheada(s).")
+
+def hay_usuarios():
+    """True si ya existe al menos un usuario (si no, es el primer arranque)."""
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM Usuarios")
+    total = cursor.fetchone()[0]
+    conn.close()
+    return total > 0
+
+
+def crear_usuario_inicial(username, password, email, p_nombre, p_apellido):
+    """Crea el primer usuario del sistema con rol 'Creador'. Retorna su id o None."""
+    if hay_usuarios():
+        return None
+    conn = obtener_conexion()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id_rol FROM Roles WHERE nombre_rol='Creador'")
+    id_rol = cursor.fetchone()[0]
+    conn.close()
+    return insertar_usuario(username, password, email, p_nombre, p_apellido, id_rol, None,
+                            debe_cambiar=False)
 
 def obtener_rol_usuario(id_usuario):
     conn = obtener_conexion()
@@ -874,7 +1003,13 @@ def eliminar_sesion(id_sesion):
 
 # --- CRUD USUARIOS ---
 
-PASSWORD_TEMPORAL = "Temporal2025#"
+def generar_password_temporal():
+    """Contraseña aleatoria de 12 caracteres que cumple la política (mayús., minús., número, especial)."""
+    alfabeto = string.ascii_letters + string.digits
+    while True:
+        base = "".join(secrets.choice(alfabeto) for _ in range(11))
+        if any(c.isupper() for c in base) and any(c.islower() for c in base) and any(c.isdigit() for c in base):
+            return base + secrets.choice("#$%&*@!")
 
 
 def obtener_todos_usuarios():
@@ -915,7 +1050,9 @@ def obtener_rol_id_usuario(id_usuario):
     return row[0] if row else None
 
 
-def insertar_usuario(username, password, email, p_nombre, p_apellido, id_rol, id_creador):
+def insertar_usuario(username, password, email, p_nombre, p_apellido, id_rol, id_creador,
+                     debe_cambiar=True):
+    """debe_cambiar: la contraseña la definió otra persona y se exigirá cambiarla al entrar."""
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -923,9 +1060,9 @@ def insertar_usuario(username, password, email, p_nombre, p_apellido, id_rol, id
     try:
         cursor.execute('''INSERT INTO Usuarios
             (username, password_hash, email, p_nombre, p_apellido, estado,
-             usuario_crea, fecha_creacion)
-            VALUES (?, ?, ?, ?, ?, 1, ?, ?)''',
-            (username, pwd_hash, email, p_nombre, p_apellido, id_creador, ahora))
+             usuario_crea, fecha_creacion, debe_cambiar_password)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)''',
+            (username, pwd_hash, email, p_nombre, p_apellido, id_creador, ahora, int(debe_cambiar)))
         id_nuevo = cursor.lastrowid
         cursor.execute('''INSERT INTO UsuarioRoles (id_usuario, id_rol, fecha_asignacion)
                           VALUES (?, ?, ?)''', (id_nuevo, id_rol, ahora))
@@ -972,22 +1109,26 @@ def desbloquear_usuario(id_usuario, id_modificador):
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cursor.execute('''UPDATE Usuarios SET estado=1, usuario_modifica=?, fecha_modificacion=?
+    cursor.execute('''UPDATE Usuarios SET estado=1, intentos_fallidos=0, bloqueado_hasta=NULL,
+                             usuario_modifica=?, fecha_modificacion=?
                       WHERE id_usuario=?''', (id_modificador, ahora, id_usuario))
     conn.commit()
     conn.close()
 
 
 def resetear_password(id_usuario, id_modificador):
-    """Resetea la contraseña al valor temporal predefinido."""
+    """Resetea la contraseña a una temporal aleatoria y la retorna."""
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora  = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    nuevo_hash = hashear_password(PASSWORD_TEMPORAL)
-    cursor.execute('''UPDATE Usuarios SET password_hash=?, usuario_modifica=?, fecha_modificacion=?
+    password_temp = generar_password_temporal()
+    nuevo_hash = hashear_password(password_temp)
+    cursor.execute('''UPDATE Usuarios SET password_hash=?, usuario_modifica=?, fecha_modificacion=?,
+                             debe_cambiar_password=1, intentos_fallidos=0, bloqueado_hasta=NULL
                       WHERE id_usuario=?''', (nuevo_hash, id_modificador, ahora, id_usuario))
     conn.commit()
     conn.close()
+    return password_temp
 
 
 def verificar_username_duplicado(username, excluir_id=None):
@@ -1304,10 +1445,14 @@ def inscribir_estudiante(id_grupo, id_estudiante):
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
+        # Si el estudiante fue dado de baja antes, se reactiva su inscripción existente
         cursor.execute('''INSERT INTO GrupoEstudiantes (id_grupo, id_estudiante, fecha_inscripcion, estado)
-                          VALUES (?, ?, ?, 1)''', (id_grupo, id_estudiante, ahora))
+                          VALUES (?, ?, ?, 1)
+                          ON CONFLICT(id_grupo, id_estudiante)
+                          DO UPDATE SET estado=1, fecha_inscripcion=excluded.fecha_inscripcion
+                          WHERE GrupoEstudiantes.estado=0''', (id_grupo, id_estudiante, ahora))
         conn.commit()
-        return True
+        return cursor.rowcount > 0  # 0 si ya estaba inscrito y activo
     except sqlite3.IntegrityError:
         return False
     finally:
@@ -1336,8 +1481,12 @@ def contar_estudiantes_grupo(id_grupo):
 # =============================================================================
 
 if __name__ == "__main__":
-    # Si ejecutas "py database.py", se borra y recrea TODO.
-    inicializar_db(recrear=True)
+    # Si ejecutas "py database.py", se borra y recrea TODO (previa confirmación).
+    print(f">>> Se borrará la base de datos: {DB_NAME}")
+    if input(">>> Escriba BORRAR para confirmar: ").strip() == "BORRAR":
+        inicializar_db(recrear=True)
+    else:
+        print(">>> Cancelado.")
 else:
     # Si lo importa main.py, solo asegura que las tablas existan (sin borrar nada).
     inicializar_db(recrear=False)

@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime, date
 import database
+from views.permisos import verificar_permiso
 
 
 # Colores por estado de asistencia
@@ -282,6 +283,8 @@ class AsistenciaView(tk.Frame):
         self._renderizar_lista()
 
     def _guardar_asistencia(self):
+        if not verificar_permiso(self.usuario_id, "asistencia", "editar"):
+            return
         id_g  = self._grupo_id_lista()
         fecha = self.var_fecha.get().strip()
 
@@ -477,6 +480,8 @@ class AsistenciaView(tk.Frame):
                 tags=(estado,))
 
     def _eliminar_sesion(self):
+        if not verificar_permiso(self.usuario_id, "asistencia", "eliminar"):
+            return
         sel = self.tree_sesiones.selection()
         if not sel:
             messagebox.showwarning("Atención", "Seleccione una sesión para eliminar.")

@@ -1,9 +1,12 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import os 
+import database
 from database import inicializar_db
 from views.home_view import HomeView
 from views.login_view import LoginView
+from views.setup_view import SetupView
+from views.permisos import tiene_permiso
 from views.configuracion_view import ConfiguracionView
 # 1. Importamos la nueva vista de Estudiantes
 from views.estudiantes_view import EstudiantesView
@@ -31,7 +34,10 @@ class AppAsistencia:
         
         # --- CONFIGURACIÓN DE GEOMETRÍA ---
         self.root.minsize(1024, 720) 
-        self.root.state('zoomed')
+        try:
+            self.root.state('zoomed')  # Windows / macOS
+        except tk.TclError:
+            self.root.attributes('-zoomed', True)  # Linux (X11)
         self.root.configure(bg="#f1f2f6") 
 
         # --- Variables de Sesión ---
@@ -53,6 +59,10 @@ class AppAsistencia:
             self.root.destroy()
 
     def mostrar_login(self):
+        # Primer arranque: no hay usuarios → crear el administrador antes del login
+        if not database.hay_usuarios():
+            SetupView(self.root, self.mostrar_login)
+            return
         self.login_window = LoginView(self.root, self.login_exitoso)
 
     def login_exitoso(self, id_u, nombre):
@@ -84,14 +94,18 @@ class AppAsistencia:
         nav_container = tk.Frame(self.navbar, bg="#1e272e")
         nav_container.pack(pady=(20, 0), padx=20, side="left")
 
+        # (texto, clave, módulo de permisos). Configuración siempre es visible
+        # porque contiene "Mi Cuenta"; sus secciones se filtran por dentro.
         menu_items = [
-            ("CONFIGURACIÓN", "config"),
-            ("ESTUDIANTES", "estudiantes"),
-            ("GRUPOS", "groups"),
-            ("ASISTENCIA", "asistencia")
+            ("CONFIGURACIÓN", "config",      None),
+            ("ESTUDIANTES",   "estudiantes", "estudiantes"),
+            ("GRUPOS",        "groups",      "grupos"),
+            ("ASISTENCIA",    "asistencia",  "asistencia")
         ]
 
-        for text, key in menu_items:
+        for text, key, modulo in menu_items:
+            if modulo and not tiene_permiso(self.usuario_id, modulo, "ver"):
+                continue
             btn = tk.Button(nav_container, text=text, font=("Segoe UI", 9, "bold"),
                             bg="#1e272e", fg="#95a5a6", relief="flat",
                             activebackground="#1e272e", activeforeground="white",
@@ -127,6 +141,9 @@ class AppAsistencia:
             self.buttons[key].configure(fg="white", bg="#2f3640")
 
         # --- LÓGICA DE CARGA DE VISTAS ---
+        if key != "home" and key not in self.buttons:
+            key = "home"  # Módulo no permitido para este rol
+
         if key == "home":
             view = HomeView(self.content_area, self.docente_actual)
             view.pack(expand=True, fill="both")

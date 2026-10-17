@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 
 
 # =============================================================================
@@ -149,6 +150,8 @@ class GruposView(tk.Frame):
         return int(sel[0])
 
     def _abrir_form_grupo(self, id_grupo=None):
+        if not verificar_permiso(self.usuario_id, "grupos", "editar"):
+            return
         FormGrupo(self, self.usuario_id, id_grupo, self._cargar_grupos)
 
     def _editar_grupo(self):
@@ -157,6 +160,8 @@ class GruposView(tk.Frame):
             self._abrir_form_grupo(id_g)
 
     def _toggle_estado_grupo(self):
+        if not verificar_permiso(self.usuario_id, "grupos", "eliminar"):
+            return
         id_g = self._get_grupo_seleccionado()
         if not id_g:
             return
@@ -343,6 +348,8 @@ class GruposView(tk.Frame):
                 values=(id_est, dni, nom, ape), tags=(tag,))
 
     def _inscribir_estudiante(self):
+        if not verificar_permiso(self.usuario_id, "grupos", "editar"):
+            return
         id_g = self._grupo_id_actual()
         if not id_g:
             messagebox.showwarning("Atención", "Seleccione un grupo primero.")
@@ -359,6 +366,8 @@ class GruposView(tk.Frame):
             messagebox.showerror("Error", "No se pudo inscribir al estudiante. Puede que ya esté inscrito.")
 
     def _quitar_estudiante(self):
+        if not verificar_permiso(self.usuario_id, "grupos", "eliminar"):
+            return
         sel = self.tree_inscritos.selection()
         if not sel:
             messagebox.showwarning("Atención", "Seleccione un estudiante inscrito para quitar.")

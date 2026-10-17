@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database
+from views.permisos import verificar_permiso
 import re
 
 class EstudiantesView(tk.Frame):
@@ -269,6 +270,8 @@ class RegistroEstudianteFrame(tk.Frame):
 
     # --- MÉTODOS DE COMPORTAMIENTO ---
     def mostrar_formulario(self):
+        if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
         self.form_frame.pack(side="left", fill="y", padx=(0, 15), before=self.table_frame)
         self.btn_mostrar_form.pack_forget()
 
@@ -338,6 +341,8 @@ class RegistroEstudianteFrame(tk.Frame):
         self.cargar_datos(self.ent_buscar.get().strip())
 
     def guardar_datos(self):
+        if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
         dni_visual = self.ent_dni.get().strip().upper()
         tipo = self.cb_tipo_dni.get()
         pn = self.ent_p_nombre.get().strip().upper()
@@ -372,6 +377,8 @@ class RegistroEstudianteFrame(tk.Frame):
             else: messagebox.showerror("Error", str(e))
 
     def preparar_edicion(self):
+        if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel: 
             messagebox.showwarning("Atención", "Seleccione un estudiante."); return
@@ -519,14 +526,6 @@ class AsignacionCarnetsFrame(tk.Frame):
         self.cargar_datos()
 
     # --- MÉTODOS DE UX Y CARGA ---
-    def mostrar_formulario(self):
-        self.form_frame.pack(side="left", fill="y", padx=(0, 15), before=self.table_frame)
-        self.btn_mostrar_form.pack_forget()
-
-    def ocultar_formulario(self):
-        self.form_frame.pack_forget()
-        self.btn_mostrar_form.pack(side="left")
-
     def cargar_combos(self):
             """Llena los selectores, ordena alfabéticamente por nombre y crea diccionarios."""
             # 1. Estudiantes
@@ -619,6 +618,8 @@ class AsignacionCarnetsFrame(tk.Frame):
         except tk.TclError:
             pass # Falla en silencio si el usuario ya cerró la ventana o cambió de vista
     def mostrar_formulario(self):
+        if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
         self.form_frame.pack(side="left", fill="y", padx=(0, 15), before=self.table_frame)
         self.btn_mostrar_form.pack_forget()
 
@@ -631,6 +632,8 @@ class AsignacionCarnetsFrame(tk.Frame):
 
     # --- CRUD ---
     def guardar_datos(self):
+            if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+                return
             sel_est = self.cb_estudiante.get().strip()
             sel_cen = self.cb_centro.get().strip()
             carnet = self.ent_carnet.get().strip().upper()
@@ -677,6 +680,8 @@ class AsignacionCarnetsFrame(tk.Frame):
                 messagebox.showerror("Error Interno", str(e))
                 
     def preparar_edicion(self):
+        if not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
         sel = self.tabla.selection()
         if not sel: 
             messagebox.showwarning("Atención", "Seleccione un carnet de la tabla."); return
