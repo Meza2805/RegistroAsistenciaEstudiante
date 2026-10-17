@@ -4,6 +4,7 @@ import re
 import sys
 import database
 from views.usuarios_view import UsuariosView
+from views import tema
 
 
 class SetupView(tk.Toplevel):
@@ -27,11 +28,11 @@ class SetupView(tk.Toplevel):
         self.setup_ui()
 
     def setup_ui(self):
-        tk.Label(self, text="🛠️", font=("Segoe UI", 40), bg="white").pack(pady=(25, 5))
-        tk.Label(self, text="Configuración Inicial", font=("Segoe UI", 16, "bold"),
+        tk.Label(self, text="🛠️", font=(tema.FUENTE, 40), bg="white").pack(pady=(25, 5))
+        tk.Label(self, text="Configuración Inicial", font=(tema.FUENTE, 16, "bold"),
                  bg="white", fg="#2c3e50").pack()
         tk.Label(self, text="Cree la cuenta de administrador del sistema",
-                 font=("Segoe UI", 10), bg="white", fg="#7f8c8d").pack(pady=(0, 15))
+                 font=(tema.FUENTE, 10), bg="white", fg="#7f8c8d").pack(pady=(0, 15))
 
         form = tk.Frame(self, bg="white", padx=40)
         form.pack(fill="x")
@@ -46,22 +47,22 @@ class SetupView(tk.Toplevel):
             ("confirma",  "Confirmar contraseña *",   "●"),
         ]
         for key, texto, show in campos:
-            tk.Label(form, text=texto, bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-            ent = tk.Entry(form, font=("Segoe UI", 11), relief="flat", bg="#f1f2f6",
+            tk.Label(form, text=texto, bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+            ent = tk.Entry(form, font=(tema.FUENTE, 11), relief="flat", bg="#f1f2f6",
                            highlightthickness=1, show=show)
             ent.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
             ent.pack(fill="x", pady=(3, 10), ipady=4)
             self.entradas[key] = ent
 
         tk.Label(form, text="Mín. 8 caracteres, con mayúscula, minúscula, número y carácter especial.",
-                 bg="white", fg="#95a5a6", font=("Segoe UI", 8), wraplength=340,
+                 bg="white", fg="#95a5a6", font=(tema.FUENTE, 8), wraplength=340,
                  justify="left").pack(anchor="w")
 
         tk.Button(self, text="CREAR ADMINISTRADOR", bg="#27ae60", fg="white",
-                  font=("Segoe UI", 11, "bold"), relief="flat", cursor="hand2",
+                  font=(tema.FUENTE, 11, "bold"), relief="flat", cursor="hand2",
                   command=self.crear_admin).pack(fill="x", padx=40, pady=(15, 5), ipady=8)
         tk.Button(self, text="SALIR DEL SISTEMA", bg="white", fg="#95a5a6",
-                  font=("Segoe UI", 9), relief="flat", cursor="hand2",
+                  font=(tema.FUENTE, 9), relief="flat", cursor="hand2",
                   activebackground="white", activeforeground="#c0392b",
                   command=self.salir_sistema).pack(fill="x", padx=40)
 

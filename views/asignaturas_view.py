@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
 from datetime import datetime
+from views import tema
 
 class AsignaturasView(ttk.Frame):
     def __init__(self, parent, usuario_id):
@@ -21,7 +22,7 @@ class AsignaturasView(ttk.Frame):
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
         tk.Label(header, text="📚 Gestión de Asignaturas", 
-                 bg="white", font=("Segoe UI", 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
+                 bg="white", font=(tema.FUENTE, 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
 
         body = tk.Frame(self.main_container, bg="#f5f6fa")
         body.pack(expand=True, fill="both", padx=40, pady=20)
@@ -31,7 +32,7 @@ class AsignaturasView(ttk.Frame):
         self.form_card.place(relx=0, rely=0, relwidth=0.30, relheight=0.55)
 
         self.lbl_titulo_form = tk.Label(self.form_card, text="Datos de la Materia", bg="white", 
-                                        font=("Segoe UI", 12, "bold"), fg="#34495e")
+                                        font=(tema.FUENTE, 12, "bold"), fg="#34495e")
         self.lbl_titulo_form.pack(pady=(20, 10))
         
         input_group = tk.Frame(self.form_card, bg="white")
@@ -40,22 +41,22 @@ class AsignaturasView(ttk.Frame):
         # Configuración de validación para el Entry
         vcmd = (self.register(self.validar_entrada), '%P', '%S')
 
-        tk.Label(input_group, text="Nombre de Asignatura *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_nombre = tk.Entry(input_group, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(input_group, text="Nombre de Asignatura *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_nombre = tk.Entry(input_group, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_nombre.pack(fill="x", pady=(5, 15), ipady=5)
 
-        tk.Label(input_group, text="Código / Siglas *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_codigo = tk.Entry(input_group, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", 
+        tk.Label(input_group, text="Código / Siglas *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_codigo = tk.Entry(input_group, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", 
                                    highlightthickness=1, validate="key", validatecommand=vcmd)
         self.ent_codigo.pack(fill="x", pady=(5, 15), ipady=5)
 
         self.btn_save = tk.Button(self.form_card, text="GUARDAR ASIGNATURA", bg="#27ae60", fg="white", 
-                                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", 
+                                  font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", 
                                   command=self.guardar_datos)
         self.btn_save.pack(fill="x", padx=30, pady=5)
 
         self.btn_cancel = tk.Button(self.form_card, text="CANCELAR", bg="#95a5a6", fg="white", 
-                                    font=("Segoe UI", 10), relief="flat", cursor="hand2", 
+                                    font=(tema.FUENTE, 10), relief="flat", cursor="hand2", 
                                     command=self.limpiar_formulario)
 
         # --- SECCIÓN DERECHA: DATAGRID ---
@@ -63,7 +64,7 @@ class AsignaturasView(ttk.Frame):
         table_container.place(relx=0.32, rely=0, relwidth=0.68, relheight=1)
 
         style = ttk.Style()
-        style.configure("Treeview", font=("Segoe UI", 10), rowheight=30, borderwidth=0)
+        style.configure("Treeview", font=(tema.FUENTE, 10), rowheight=30, borderwidth=0)
         
         columnas = ("ID", "Nombre", "Codigo", "Estado")
         display_cols = ["Nombre", "Codigo", "Estado"]
@@ -87,13 +88,13 @@ class AsignaturasView(ttk.Frame):
         actions = tk.Frame(table_container, bg="white")
         actions.pack(fill="x", side="bottom", pady=(10, 20), padx=15)
 
-        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.preparar_edicion).pack(side="left", padx=(0, 10))
 
-        tk.Button(actions, text="🚫 DESACTIVAR", bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="🚫 DESACTIVAR", bg="#e74c3c", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.eliminar_datos).pack(side="left", padx=10)
 
-        tk.Button(actions, text="✅ ACTIVAR", bg="#2980b9", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="✅ ACTIVAR", bg="#2980b9", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.activar_registro).pack(side="left", padx=10)
 
         self.tabla.tag_configure('desactivado', background='#fab1a0', foreground='#636e72')

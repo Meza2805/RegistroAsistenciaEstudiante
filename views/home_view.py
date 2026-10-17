@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import ttk
+from views import tema
 
 class HomeView(tk.Frame):
     def __init__(self, parent, docente_nombre):
@@ -14,10 +15,10 @@ class HomeView(tk.Frame):
 
         # Texto de Bienvenida
         tk.Label(card_welcome, text=f"¡Bienvenido, Prof. {self.docente}!", 
-                 font=("Segoe UI", 20, "bold"), bg="white", fg="#1e272e").pack(pady=(30, 10), padx=40, anchor="w")
+                 font=(tema.FUENTE, 20, "bold"), bg="white", fg="#1e272e").pack(pady=(30, 10), padx=40, anchor="w")
         
         tk.Label(card_welcome, text="Sistema Profesional de Asistencia Estudiantil (SPAE)", 
-                 font=("Segoe UI", 12), bg="white", fg="#3498db").pack(padx=40, anchor="w")
+                 font=(tema.FUENTE, 12), bg="white", fg="#3498db").pack(padx=40, anchor="w")
         
         line = tk.Frame(card_welcome, bg="#f1f2f6", height=2)
         line.pack(fill="x", padx=40, pady=20)
@@ -32,10 +33,10 @@ class HomeView(tk.Frame):
             "asignaturas y grupos con una estructura organizada y profesional."
         )
         
-        tk.Label(info_frame, text="Descripción del Sistema:", font=("Segoe UI", 11, "bold"), 
+        tk.Label(info_frame, text="Descripción del Sistema:", font=(tema.FUENTE, 11, "bold"), 
                  bg="white", fg="#2f3640").pack(anchor="w", pady=(10, 5))
         
-        lbl_desc = tk.Label(info_frame, text=desc_text, font=("Segoe UI", 10), 
+        lbl_desc = tk.Label(info_frame, text=desc_text, font=(tema.FUENTE, 10), 
                             bg="white", fg="#7f8c8d", wraplength=800, justify="left")
         lbl_desc.pack(anchor="w")
 
@@ -56,5 +57,5 @@ class HomeView(tk.Frame):
             f_card.grid(row=0, column=i, padx=10, sticky="nsew")
             func_container.grid_columnconfigure(i, weight=1)
 
-            tk.Label(f_card, text=titulo, font=("Segoe UI", 11, "bold"), bg="white", fg="#1e272e").pack(pady=(15, 5))
-            tk.Label(f_card, text=desc, font=("Segoe UI", 9), bg="white", fg="#7f8c8d", wraplength=150).pack(pady=(0, 15))
+            tk.Label(f_card, text=titulo, font=(tema.FUENTE, 11, "bold"), bg="white", fg="#1e272e").pack(pady=(15, 5))
+            tk.Label(f_card, text=desc, font=(tema.FUENTE, 9), bg="white", fg="#7f8c8d", wraplength=150).pack(pady=(0, 15))

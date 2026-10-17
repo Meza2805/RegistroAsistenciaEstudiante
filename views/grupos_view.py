@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
+from views import tema
 
 
 # =============================================================================
@@ -21,12 +22,12 @@ class GruposView(tk.Frame):
         header.pack_propagate(False)
         tk.Label(header, text="👥  Gestión de Grupos",
                  bg="#1e272e", fg="white",
-                 font=("Segoe UI", 14, "bold")).pack(side="left", padx=25, pady=12)
+                 font=(tema.FUENTE, 14, "bold")).pack(side="left", padx=25, pady=12)
 
         # --- NOTEBOOK (pestañas) ---
         style = ttk.Style()
         style.configure("Custom.TNotebook", background="#f1f2f6", borderwidth=0)
-        style.configure("Custom.TNotebook.Tab", font=("Segoe UI", 10, "bold"),
+        style.configure("Custom.TNotebook.Tab", font=(tema.FUENTE, 10, "bold"),
                         padding=[18, 8], background="#dfe6e9", foreground="#636e72")
         style.map("Custom.TNotebook.Tab",
                   background=[("selected", "#ffffff")],
@@ -61,17 +62,17 @@ class GruposView(tk.Frame):
         toolbar.pack(fill="x", padx=15)
 
         tk.Button(toolbar, text="＋  Nuevo Grupo",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._abrir_form_grupo).pack(side="left", padx=(0, 8))
 
         tk.Button(toolbar, text="✏  Editar",
-                  bg="#2980b9", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#2980b9", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._editar_grupo).pack(side="left", padx=(0, 8))
 
         tk.Button(toolbar, text="⟳  Actualizar",
-                  bg="#636e72", fg="white", font=("Segoe UI", 10),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._cargar_grupos).pack(side="right")
 
@@ -79,11 +80,11 @@ class GruposView(tk.Frame):
         filtro_frame = tk.Frame(frame, bg="white")
         filtro_frame.pack(fill="x", padx=15, pady=(0, 8))
         tk.Label(filtro_frame, text="🔍 Buscar:", bg="white",
-                 font=("Segoe UI", 9)).pack(side="left")
+                 font=(tema.FUENTE, 9)).pack(side="left")
         self.var_filtro_g = tk.StringVar()
         self.var_filtro_g.trace("w", lambda *a: self._filtrar_grupos())
         ent = tk.Entry(filtro_frame, textvariable=self.var_filtro_g,
-                       font=("Segoe UI", 10), relief="flat", bg="#f1f2f6",
+                       font=(tema.FUENTE, 10), relief="flat", bg="#f1f2f6",
                        highlightthickness=1, highlightbackground="#dfe6e9", width=35)
         ent.pack(side="left", padx=8, ipady=4)
 
@@ -115,7 +116,7 @@ class GruposView(tk.Frame):
         btn_frame = tk.Frame(frame, bg="white")
         btn_frame.pack(fill="x", padx=15, pady=(0, 10))
         tk.Button(btn_frame, text="🔴  Desactivar / 🟢  Activar seleccionado",
-                  bg="#ecf0f1", fg="#2d3436", font=("Segoe UI", 9),
+                  bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=5,
                   command=self._toggle_estado_grupo).pack(side="left")
 
@@ -192,17 +193,17 @@ class GruposView(tk.Frame):
         sel_frame.pack(fill="x")
 
         tk.Label(sel_frame, text="Grupo:", bg="#f8f9fa",
-                 font=("Segoe UI", 10, "bold")).pack(side="left")
+                 font=(tema.FUENTE, 10, "bold")).pack(side="left")
 
         self.var_grupo_sel = tk.StringVar()
         self.cmb_grupo = ttk.Combobox(sel_frame, textvariable=self.var_grupo_sel,
                                        state="readonly", width=55,
-                                       font=("Segoe UI", 10))
+                                       font=(tema.FUENTE, 10))
         self.cmb_grupo.pack(side="left", padx=10)
         self.cmb_grupo.bind("<<ComboboxSelected>>", lambda e: self._cargar_inscripciones())
 
         tk.Button(sel_frame, text="⟳",
-                  bg="#636e72", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=8,
                   command=self._refrescar_combo_grupos).pack(side="left")
 
@@ -221,11 +222,11 @@ class GruposView(tk.Frame):
 
         tk.Label(left, text="🎓 Estudiantes Inscritos",
                  bg="#27ae60", fg="white",
-                 font=("Segoe UI", 10, "bold")).pack(fill="x", padx=0, pady=0, ipady=7)
+                 font=(tema.FUENTE, 10, "bold")).pack(fill="x", padx=0, pady=0, ipady=7)
 
         self.lbl_total = tk.Label(left, text="Total: 0",
                                    bg="white", fg="#636e72",
-                                   font=("Segoe UI", 9))
+                                   font=(tema.FUENTE, 9))
         self.lbl_total.pack(anchor="e", padx=10, pady=(4, 0))
 
         cols_i = ("ID", "DNI", "Nombres", "Apellidos", "Teléfono", "Estado")
@@ -248,7 +249,7 @@ class GruposView(tk.Frame):
         sc_i.pack(side="left", fill="y", pady=8)
 
         tk.Button(left, text="➖  Quitar del Grupo",
-                  bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#e74c3c", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=6,
                   command=self._quitar_estudiante).pack(pady=(0, 10))
 
@@ -258,7 +259,7 @@ class GruposView(tk.Frame):
 
         tk.Label(right, text="📋 Estudiantes Disponibles",
                  bg="#2980b9", fg="white",
-                 font=("Segoe UI", 10, "bold")).pack(fill="x", padx=0, pady=0, ipady=7)
+                 font=(tema.FUENTE, 10, "bold")).pack(fill="x", padx=0, pady=0, ipady=7)
 
         # Filtro rápido en disponibles
         f2 = tk.Frame(right, bg="white")
@@ -267,7 +268,7 @@ class GruposView(tk.Frame):
         self.var_filtro_disp = tk.StringVar()
         self.var_filtro_disp.trace("w", lambda *a: self._filtrar_disponibles())
         tk.Entry(f2, textvariable=self.var_filtro_disp,
-                 font=("Segoe UI", 9), relief="flat", bg="#f1f2f6",
+                 font=(tema.FUENTE, 9), relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9").pack(
                  side="left", padx=6, fill="x", expand=True, ipady=3)
 
@@ -289,7 +290,7 @@ class GruposView(tk.Frame):
         sc_d.pack(side="left", fill="y", pady=8)
 
         tk.Button(right, text="➕  Inscribir al Grupo",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=6,
                   command=self._inscribir_estudiante).pack(pady=(0, 10))
 
@@ -422,18 +423,18 @@ class FormGrupo(tk.Toplevel):
     def _build_ui(self):
         titulo = "✏  Editar Grupo" if self.editando else "➕  Nuevo Grupo"
         tk.Label(self, text=titulo, bg="#1e272e", fg="white",
-                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=10)
+                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=10)
 
         form = tk.Frame(self, bg="white", padx=35, pady=20)
         form.pack(fill="both", expand=True)
 
         def lbl(text):
             tk.Label(form, text=text, bg="white",
-                     font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+                     font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
 
         def cmb(var, valores, display):
             c = ttk.Combobox(form, textvariable=var, state="readonly",
-                             values=display, font=("Segoe UI", 10))
+                             values=display, font=(tema.FUENTE, 10))
             c.pack(fill="x", pady=(3, 12), ipady=4)
             return c
 
@@ -465,11 +466,11 @@ class FormGrupo(tk.Toplevel):
         btn_frame = tk.Frame(self, bg="white", pady=10)
         btn_frame.pack(fill="x", padx=35)
         tk.Button(btn_frame, text="💾  Guardar",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self._guardar).pack(side="left", padx=(0, 10))
         tk.Button(btn_frame, text="Cancelar",
-                  bg="#ecf0f1", fg="#2d3436", font=("Segoe UI", 10),
+                  bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self.destroy).pack(side="left")
 

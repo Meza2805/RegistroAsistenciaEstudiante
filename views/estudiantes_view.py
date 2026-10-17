@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
 import re
+from views import tema
 
 class EstudiantesView(tk.Frame):
     """
@@ -23,14 +24,14 @@ class EstudiantesView(tk.Frame):
         self.header_frame = tk.Frame(self.sidebar, bg="#2f3640")
         self.header_frame.pack(fill="x", pady=(10, 20))
 
-        self.btn_toggle = tk.Button(self.header_frame, text="☰", font=("Segoe UI", 12, "bold"),
+        self.btn_toggle = tk.Button(self.header_frame, text="☰", font=(tema.FUENTE, 12, "bold"),
                                    bg="#2f3640", fg="white", relief="flat", cursor="hand2",
                                    activebackground="#353b48", activeforeground="white",
                                    command=self.toggle_menu)
         self.btn_toggle.pack(side="right", padx=10)
 
         self.lbl_titulo = tk.Label(self.header_frame, text=" ESTUDIANTES", 
-                                  font=("Segoe UI", 9, "bold"), bg="#2f3640", fg="#dcdde1")
+                                  font=(tema.FUENTE, 9, "bold"), bg="#2f3640", fg="#dcdde1")
         self.lbl_titulo.pack(side="left", padx=10)
 
         self.menu_options = [
@@ -40,7 +41,7 @@ class EstudiantesView(tk.Frame):
         ]
 
         for text, key, icon, command in self.menu_options:
-            btn = tk.Button(self.sidebar, text=f"{icon}   {text}", font=("Segoe UI", 10),
+            btn = tk.Button(self.sidebar, text=f"{icon}   {text}", font=(tema.FUENTE, 10),
                             relief="flat", bg="#2f3640", fg="#95a5a6",
                             anchor="w", padx=20, pady=12, cursor="hand2",
                             activebackground="#353b48", activeforeground="white",
@@ -97,7 +98,7 @@ class EstudiantesView(tk.Frame):
         self.limpiar_area()
         self.actualizar_estilo_botones(None) 
         tk.Label(self.work_area, text=f"Módulo: {modulo}\nPróximamente...", 
-                 bg="#f5f6fa", fg="#7f8c8d", font=("Segoe UI", 16)).pack(expand=True)
+                 bg="#f5f6fa", fg="#7f8c8d", font=(tema.FUENTE, 16)).pack(expand=True)
 
 
 # =============================================================================
@@ -117,7 +118,7 @@ class RegistroEstudianteFrame(tk.Frame):
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
         tk.Label(header, text="👤 Catálogo General de Estudiantes", 
-                 bg="white", font=("Segoe UI", 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
+                 bg="white", font=(tema.FUENTE, 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
 
         # CONTENEDOR PRINCIPAL DEL BODY
         self.body = tk.Frame(self, bg="#f5f6fa")
@@ -136,8 +137,8 @@ class RegistroEstudianteFrame(tk.Frame):
         top_bar_form = tk.Frame(self.form_frame, bg="white")
         top_bar_form.pack(fill="x", padx=15, pady=15)
         
-        tk.Label(top_bar_form, text="Datos Personales", bg="white", font=("Segoe UI", 12, "bold"), fg="#34495e").pack(side="left")
-        btn_close_panel = tk.Button(top_bar_form, text="✖", fg="#e74c3c", bg="white", font=("Segoe UI", 10, "bold"), 
+        tk.Label(top_bar_form, text="Datos Personales", bg="white", font=(tema.FUENTE, 12, "bold"), fg="#34495e").pack(side="left")
+        btn_close_panel = tk.Button(top_bar_form, text="✖", fg="#e74c3c", bg="white", font=(tema.FUENTE, 10, "bold"), 
                                     relief="flat", cursor="hand2", command=self.ocultar_formulario)
         btn_close_panel.pack(side="right")
 
@@ -166,14 +167,14 @@ class RegistroEstudianteFrame(tk.Frame):
         container = tk.Frame(self.scrollable_form, bg="white")
         container.pack(fill="both", padx=20, pady=(5, 0))
 
-        tk.Label(container, text="Tipo de Documento *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.cb_tipo_dni = ttk.Combobox(container, values=["Cédula de Identidad", "Partida de Nacimiento"], state="readonly", font=("Segoe UI", 10))
+        tk.Label(container, text="Tipo de Documento *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.cb_tipo_dni = ttk.Combobox(container, values=["Cédula de Identidad", "Partida de Nacimiento"], state="readonly", font=(tema.FUENTE, 10))
         self.cb_tipo_dni.set("Cédula de Identidad")
         self.cb_tipo_dni.pack(fill="x", pady=(2, 10))
         self.cb_tipo_dni.bind("<<ComboboxSelected>>", self.cambio_tipo_documento)
 
-        tk.Label(container, text="Número de Documento *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_dni = tk.Entry(container, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(container, text="Número de Documento *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_dni = tk.Entry(container, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_dni.pack(fill="x", pady=(2, 10), ipady=3)
         self.ent_dni.bind("<KeyRelease>", self.auto_formato_cedula)
 
@@ -181,35 +182,35 @@ class RegistroEstudianteFrame(tk.Frame):
         row_nombres = tk.Frame(container, bg="white")
         row_nombres.pack(fill="x", pady=(2, 10))
         col_pn = tk.Frame(row_nombres, bg="white"); col_pn.pack(side="left", fill="x", expand=True, padx=(0, 5))
-        tk.Label(col_pn, text="Primer Nombre *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_p_nombre = tk.Entry(col_pn, font=("Segoe UI", 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(col_pn, text="Primer Nombre *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_p_nombre = tk.Entry(col_pn, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_p_nombre.pack(fill="x", ipady=3)
 
         col_sn = tk.Frame(row_nombres, bg="white"); col_sn.pack(side="left", fill="x", expand=True)
-        tk.Label(col_sn, text="Segundo Nombre", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_s_nombre = tk.Entry(col_sn, font=("Segoe UI", 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(col_sn, text="Segundo Nombre", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_s_nombre = tk.Entry(col_sn, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_s_nombre.pack(fill="x", ipady=3)
 
         # Fila Apellidos
         row_apellidos = tk.Frame(container, bg="white")
         row_apellidos.pack(fill="x", pady=(2, 10))
         col_pa = tk.Frame(row_apellidos, bg="white"); col_pa.pack(side="left", fill="x", expand=True, padx=(0, 5))
-        tk.Label(col_pa, text="Primer Apellido *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_p_apellido = tk.Entry(col_pa, font=("Segoe UI", 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(col_pa, text="Primer Apellido *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_p_apellido = tk.Entry(col_pa, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_p_apellido.pack(fill="x", ipady=3)
 
         col_sa = tk.Frame(row_apellidos, bg="white"); col_sa.pack(side="left", fill="x", expand=True)
-        tk.Label(col_sa, text="Segundo Apellido", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_s_apellido = tk.Entry(col_sa, font=("Segoe UI", 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(col_sa, text="Segundo Apellido", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_s_apellido = tk.Entry(col_sa, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_s_apellido.pack(fill="x", ipady=3)
 
-        tk.Label(container, text="Teléfono Celular (8 dígitos)", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_tel = tk.Entry(container, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(container, text="Teléfono Celular (8 dígitos)", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_tel = tk.Entry(container, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_tel.pack(fill="x", pady=(2, 10), ipady=3)
         self.ent_tel.bind("<FocusOut>", self.validar_telefono)
 
-        tk.Label(container, text="Dirección Exacta", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.txt_dir = tk.Text(container, font=("Segoe UI", 10), bg="#f1f2f6", relief="flat", height=3)
+        tk.Label(container, text="Dirección Exacta", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.txt_dir = tk.Text(container, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", height=3)
         self.txt_dir.pack(fill="x", pady=(2, 10))
 
         # Botones Fijos Abajo
@@ -217,11 +218,11 @@ class RegistroEstudianteFrame(tk.Frame):
         botones_frame.pack(fill="x", side="bottom", padx=20, pady=15)
 
         self.btn_save = tk.Button(botones_frame, text="GUARDAR ESTUDIANTE", bg="#27ae60", fg="white", 
-                                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", command=self.guardar_datos)
+                                  font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", command=self.guardar_datos)
         self.btn_save.pack(fill="x", pady=2)
 
         self.btn_cancel = tk.Button(botones_frame, text="CANCELAR", bg="#95a5a6", fg="white", 
-                                    font=("Segoe UI", 10), relief="flat", cursor="hand2", command=self.limpiar_formulario)
+                                    font=(tema.FUENTE, 10), relief="flat", cursor="hand2", command=self.limpiar_formulario)
         self.btn_cancel.pack(fill="x", pady=2)
         self.btn_cancel.pack_forget()
 
@@ -235,15 +236,15 @@ class RegistroEstudianteFrame(tk.Frame):
         toolbar.pack(fill="x", padx=15, pady=15)
 
         self.btn_mostrar_form = tk.Button(toolbar, text="➕ Nuevo Estudiante", bg="#3498db", fg="white", 
-                                          font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", 
+                                          font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", 
                                           command=self.mostrar_formulario)
         self.btn_mostrar_form.pack(side="left")
         self.btn_mostrar_form.pack_forget() # Oculto al inicio
 
         search_frame = tk.Frame(toolbar, bg="white")
         search_frame.pack(side="right")
-        tk.Label(search_frame, text="🔍 Buscar:", bg="white", font=("Segoe UI", 10, "bold")).pack(side="left", padx=5)
-        self.ent_buscar = tk.Entry(search_frame, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1, width=30)
+        tk.Label(search_frame, text="🔍 Buscar:", bg="white", font=(tema.FUENTE, 10, "bold")).pack(side="left", padx=5)
+        self.ent_buscar = tk.Entry(search_frame, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1, width=30)
         self.ent_buscar.pack(side="left", ipady=3)
         self.ent_buscar.bind("<KeyRelease>", self.filtrar_tabla)
 
@@ -263,7 +264,7 @@ class RegistroEstudianteFrame(tk.Frame):
 
         actions = tk.Frame(self.table_frame, bg="white")
         actions.pack(fill="x", side="bottom", pady=(10, 20), padx=15)
-        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.preparar_edicion).pack(side="left", padx=(0, 10))
 
         self.cargar_datos()
@@ -431,7 +432,7 @@ class AsignacionCarnetsFrame(tk.Frame):
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
         tk.Label(header, text="🪪 Asignación de Carnets por Sede", 
-                 bg="white", font=("Segoe UI", 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
+                 bg="white", font=(tema.FUENTE, 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
 
         self.body = tk.Frame(self, bg="#f5f6fa")
         self.body.pack(expand=True, fill="both", padx=20, pady=20)
@@ -444,8 +445,8 @@ class AsignacionCarnetsFrame(tk.Frame):
         top_bar_form = tk.Frame(self.form_frame, bg="white")
         top_bar_form.pack(fill="x", padx=15, pady=15)
         
-        tk.Label(top_bar_form, text="Vincular Estudiante", bg="white", font=("Segoe UI", 12, "bold"), fg="#34495e").pack(side="left")
-        btn_close_panel = tk.Button(top_bar_form, text="✖", fg="#e74c3c", bg="white", font=("Segoe UI", 10, "bold"), 
+        tk.Label(top_bar_form, text="Vincular Estudiante", bg="white", font=(tema.FUENTE, 12, "bold"), fg="#34495e").pack(side="left")
+        btn_close_panel = tk.Button(top_bar_form, text="✖", fg="#e74c3c", bg="white", font=(tema.FUENTE, 10, "bold"), 
                                     relief="flat", cursor="hand2", command=self.ocultar_formulario)
         btn_close_panel.pack(side="right")
 
@@ -453,20 +454,20 @@ class AsignacionCarnetsFrame(tk.Frame):
         container.pack(fill="both", expand=True, padx=20, pady=(10, 0))
 
         # Selector de Estudiante (ESTILO SELECT2)
-        tk.Label(container, text="Buscar Estudiante (DNI o Nombre) *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(container, text="Buscar Estudiante (DNI o Nombre) *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
         # MEJORA: Ya no es readonly. Permite escribir para buscar.
-        self.cb_estudiante = ttk.Combobox(container, font=("Segoe UI", 10))
+        self.cb_estudiante = ttk.Combobox(container, font=(tema.FUENTE, 10))
         self.cb_estudiante.pack(fill="x", pady=(2, 15), ipady=3)
         self.cb_estudiante.bind("<KeyRelease>", self.buscar_estudiante_select2) # Evento de búsqueda
 
         # Selector de Centro/Sede
-        tk.Label(container, text="Sede / Centro Educativo *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.cb_centro = ttk.Combobox(container, state="readonly", font=("Segoe UI", 10))
+        tk.Label(container, text="Sede / Centro Educativo *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.cb_centro = ttk.Combobox(container, state="readonly", font=(tema.FUENTE, 10))
         self.cb_centro.pack(fill="x", pady=(2, 15), ipady=3)
 
         # Número de Carnet
-        tk.Label(container, text="Número de Carnet *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_carnet = tk.Entry(container, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(container, text="Número de Carnet *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_carnet = tk.Entry(container, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_carnet.pack(fill="x", pady=(2, 20), ipady=3)
 
         # Botones Fijos
@@ -474,11 +475,11 @@ class AsignacionCarnetsFrame(tk.Frame):
         botones_frame.pack(fill="x", side="bottom", padx=20, pady=15)
 
         self.btn_save = tk.Button(botones_frame, text="ASIGNAR CARNET", bg="#27ae60", fg="white", 
-                                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", command=self.guardar_datos)
+                                  font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", command=self.guardar_datos)
         self.btn_save.pack(fill="x", pady=2)
 
         self.btn_cancel = tk.Button(botones_frame, text="CANCELAR", bg="#95a5a6", fg="white", 
-                                    font=("Segoe UI", 10), relief="flat", cursor="hand2", command=self.limpiar_formulario)
+                                    font=(tema.FUENTE, 10), relief="flat", cursor="hand2", command=self.limpiar_formulario)
         self.btn_cancel.pack(fill="x", pady=2)
         self.btn_cancel.pack_forget()
 
@@ -490,15 +491,15 @@ class AsignacionCarnetsFrame(tk.Frame):
         toolbar.pack(fill="x", padx=15, pady=15)
 
         self.btn_mostrar_form = tk.Button(toolbar, text="➕ Nueva Asignación", bg="#3498db", fg="white", 
-                                          font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", 
+                                          font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", 
                                           command=self.mostrar_formulario)
         self.btn_mostrar_form.pack(side="left")
         self.btn_mostrar_form.pack_forget() 
 
         search_frame = tk.Frame(toolbar, bg="white")
         search_frame.pack(side="right")
-        tk.Label(search_frame, text="🔍 Buscar:", bg="white", font=("Segoe UI", 10, "bold")).pack(side="left", padx=5)
-        self.ent_buscar = tk.Entry(search_frame, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1, width=30)
+        tk.Label(search_frame, text="🔍 Buscar:", bg="white", font=(tema.FUENTE, 10, "bold")).pack(side="left", padx=5)
+        self.ent_buscar = tk.Entry(search_frame, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1, width=30)
         self.ent_buscar.pack(side="left", ipady=3)
         self.ent_buscar.bind("<KeyRelease>", self.filtrar_tabla)
 
@@ -518,7 +519,7 @@ class AsignacionCarnetsFrame(tk.Frame):
 
         actions = tk.Frame(self.table_frame, bg="white")
         actions.pack(fill="x", side="bottom", pady=(10, 20), padx=15)
-        tk.Button(actions, text="✏️ EDITAR CARNET", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="✏️ EDITAR CARNET", bg="#f39c12", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.preparar_edicion).pack(side="left", padx=(0, 10))
 
         # Iniciar Carga de datos

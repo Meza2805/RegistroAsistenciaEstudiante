@@ -7,6 +7,7 @@ from views.turnos_view import TurnosView
 from views.roles_view import RolesView
 from views.usuarios_view import UsuariosView
 from views.permisos import tiene_permiso
+from views import tema
 
 class ConfiguracionView(tk.Frame):
     def __init__(self, parent, usuario_id):
@@ -25,14 +26,14 @@ class ConfiguracionView(tk.Frame):
         self.header_frame.pack(fill="x", pady=(10, 20))
 
         # Botón Hamburguesa ☰
-        self.btn_toggle = tk.Button(self.header_frame, text="☰", font=("Segoe UI", 12, "bold"),
+        self.btn_toggle = tk.Button(self.header_frame, text="☰", font=(tema.FUENTE, 12, "bold"),
                                    bg="#2f3640", fg="white", relief="flat", cursor="hand2",
                                    activebackground="#353b48", activeforeground="white",
                                    command=self.toggle_menu)
         self.btn_toggle.pack(side="right", padx=10)
 
         self.lbl_titulo = tk.Label(self.header_frame, text=" CONFIGURACIÓN", 
-                                  font=("Segoe UI", 9, "bold"), bg="#2f3640", fg="#dcdde1")
+                                  font=(tema.FUENTE, 9, "bold"), bg="#2f3640", fg="#dcdde1")
         self.lbl_titulo.pack(side="left", padx=10)
 
         # --- DEFINICIÓN DE OPCIONES ACTUALIZADA ---
@@ -52,7 +53,7 @@ class ConfiguracionView(tk.Frame):
 
         # Creación dinámica de botones en el sidebar
         for text, key, icon, command, _ in self.menu_options:
-            btn = tk.Button(self.sidebar, text=f"{icon}   {text}", font=("Segoe UI", 10),
+            btn = tk.Button(self.sidebar, text=f"{icon}   {text}", font=(tema.FUENTE, 10),
                             relief="flat", bg="#2f3640", fg="#95a5a6",
                             anchor="w", padx=20, pady=12, cursor="hand2",
                             activebackground="#353b48", activeforeground="white",
@@ -147,4 +148,4 @@ class ConfiguracionView(tk.Frame):
         """Placeholder para módulos en desarrollo"""
         self.limpiar_area()
         tk.Label(self.work_area, text=f"Módulo de {modulo}\nEn desarrollo...", 
-                 bg="white", fg="#7f8c8d", font=("Segoe UI", 14)).pack(expand=True)
+                 bg="white", fg="#7f8c8d", font=(tema.FUENTE, 14)).pack(expand=True)

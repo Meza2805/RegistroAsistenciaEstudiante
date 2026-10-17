@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
 import re
+from views import tema
 
 class TurnosView(ttk.Frame):
     def __init__(self, parent, usuario_id):
@@ -21,7 +22,7 @@ class TurnosView(ttk.Frame):
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
         tk.Label(header, text="🕒 Gestión de Turnos y Horarios", 
-                 bg="white", font=("Segoe UI", 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
+                 bg="white", font=(tema.FUENTE, 14, "bold"), fg="#2c3e50").pack(side="left", padx=30)
 
         body = tk.Frame(self.main_container, bg="#f5f6fa")
         body.pack(expand=True, fill="both", padx=40, pady=20)
@@ -31,14 +32,14 @@ class TurnosView(ttk.Frame):
         self.form_card.place(relx=0, rely=0, relwidth=0.35, relheight=0.8)
 
         self.lbl_titulo_form = tk.Label(self.form_card, text="Configurar Turno", bg="white", 
-                                        font=("Segoe UI", 12, "bold"), fg="#34495e")
+                                        font=(tema.FUENTE, 12, "bold"), fg="#34495e")
         self.lbl_titulo_form.pack(pady=(20, 10))
         
         # Grupo: Nombre del Turno
         name_group = tk.Frame(self.form_card, bg="white")
         name_group.pack(padx=30, pady=5, fill="x")
-        tk.Label(name_group, text="Nombre del Turno *", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_nombre = tk.Entry(name_group, font=("Segoe UI", 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
+        tk.Label(name_group, text="Nombre del Turno *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_nombre = tk.Entry(name_group, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_nombre.pack(fill="x", pady=5, ipady=5)
 
         # Listas de valores
@@ -48,7 +49,7 @@ class TurnosView(ttk.Frame):
         # --- SELECTORES DE HORA CON VALIDACIÓN AL SALIR (FocusOut) ---
         
         # Inicio
-        start_group = tk.LabelFrame(self.form_card, text=" Hora de Inicio ", bg="white", font=("Segoe UI", 9, "bold"), padx=10, pady=10)
+        start_group = tk.LabelFrame(self.form_card, text=" Hora de Inicio ", bg="white", font=(tema.FUENTE, 9, "bold"), padx=10, pady=10)
         start_group.pack(padx=30, pady=10, fill="x")
 
         self.cb_h_ini = ttk.Combobox(start_group, values=horas_vals, width=5)
@@ -56,7 +57,7 @@ class TurnosView(ttk.Frame):
         self.cb_h_ini.pack(side="left", padx=2)
         self.cb_h_ini.bind("<FocusOut>", lambda e: self.validar_campo_tiempo(self.cb_h_ini, 1, 12, "Hora"))
 
-        tk.Label(start_group, text=":", bg="white", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(start_group, text=":", bg="white", font=(tema.FUENTE, 10, "bold")).pack(side="left")
         
         self.cb_m_ini = ttk.Combobox(start_group, values=minutos_vals, width=5)
         self.cb_m_ini.set("00")
@@ -68,7 +69,7 @@ class TurnosView(ttk.Frame):
         self.cb_p_ini.pack(side="left", padx=5)
 
         # Fin
-        end_group = tk.LabelFrame(self.form_card, text=" Hora de Finalización ", bg="white", font=("Segoe UI", 9, "bold"), padx=10, pady=10)
+        end_group = tk.LabelFrame(self.form_card, text=" Hora de Finalización ", bg="white", font=(tema.FUENTE, 9, "bold"), padx=10, pady=10)
         end_group.pack(padx=30, pady=10, fill="x")
 
         self.cb_h_fin = ttk.Combobox(end_group, values=horas_vals, width=5)
@@ -76,7 +77,7 @@ class TurnosView(ttk.Frame):
         self.cb_h_fin.pack(side="left", padx=2)
         self.cb_h_fin.bind("<FocusOut>", lambda e: self.validar_campo_tiempo(self.cb_h_fin, 1, 12, "Hora"))
 
-        tk.Label(end_group, text=":", bg="white", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(end_group, text=":", bg="white", font=(tema.FUENTE, 10, "bold")).pack(side="left")
         
         self.cb_m_fin = ttk.Combobox(end_group, values=minutos_vals, width=5)
         self.cb_m_fin.set("00")
@@ -89,12 +90,12 @@ class TurnosView(ttk.Frame):
 
         # Botones
         self.btn_save = tk.Button(self.form_card, text="GUARDAR TURNO", bg="#27ae60", fg="white", 
-                                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2", 
+                                  font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", 
                                   command=self.guardar_datos)
         self.btn_save.pack(fill="x", padx=30, pady=(20, 5))
 
         self.btn_cancel = tk.Button(self.form_card, text="CANCELAR", bg="#95a5a6", fg="white", 
-                                    font=("Segoe UI", 10), relief="flat", cursor="hand2", 
+                                    font=(tema.FUENTE, 10), relief="flat", cursor="hand2", 
                                     command=self.limpiar_formulario)
         self.btn_cancel.pack_forget()
 
@@ -113,9 +114,9 @@ class TurnosView(ttk.Frame):
 
         actions = tk.Frame(table_container, bg="white")
         actions.pack(fill="x", side="bottom", pady=(10, 20), padx=15)
-        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="✏️ EDITAR", bg="#f39c12", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.preparar_edicion).pack(side="left", padx=(0, 10))
-        tk.Button(actions, text="🚫 DESACTIVAR", bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"),
+        tk.Button(actions, text="🚫 DESACTIVAR", bg="#e74c3c", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", padx=20, pady=8, command=self.eliminar_datos).pack(side="left", padx=10)
 
         self.cargar_datos()

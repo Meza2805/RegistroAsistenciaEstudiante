@@ -12,11 +12,15 @@ from views.configuracion_view import ConfiguracionView
 from views.estudiantes_view import EstudiantesView
 from views.grupos_view import GruposView
 from views.asistencia_view import AsistenciaView
+from views import tema
 
 class AppAsistencia:
     def __init__(self, root):
         # Inicialización de base de datos (Sin borrar datos, solo asegura tablas)
         inicializar_db()
+
+        # Fuente según el sistema (Segoe UI en Windows, la del escritorio en Linux)
+        tema.configurar(root)
         
         self.root = root
         self.root.title("SPAE - Rafael Teach Edition")
@@ -85,7 +89,7 @@ class AppAsistencia:
 
         btn_logo = tk.Button(self.navbar, text="SPAE | Rafael Teach", 
                             fg="#dcdde1", bg="#1e272e", 
-                            font=("Segoe UI", 14, "bold"), padx=30,
+                            font=(tema.FUENTE, 14, "bold"), padx=30,
                             relief="flat", activebackground="#1e272e", 
                             activeforeground="white", cursor="hand2",
                             command=lambda: self.switch_tab("home"))
@@ -106,7 +110,7 @@ class AppAsistencia:
         for text, key, modulo in menu_items:
             if modulo and not tiene_permiso(self.usuario_id, modulo, "ver"):
                 continue
-            btn = tk.Button(nav_container, text=text, font=("Segoe UI", 9, "bold"),
+            btn = tk.Button(nav_container, text=text, font=(tema.FUENTE, 9, "bold"),
                             bg="#1e272e", fg="#95a5a6", relief="flat",
                             activebackground="#1e272e", activeforeground="white",
                             cursor="hand2", padx=15, pady=10,
@@ -120,7 +124,7 @@ class AppAsistencia:
         user_info = tk.Frame(self.navbar, bg="#1e272e")
         user_info.pack(side="right", padx=30, pady=15)
         tk.Label(user_info, text=f"👤 {self.usuario_nombre}", 
-                 bg="#1e272e", fg="#ecf0f1", font=("Segoe UI", 10, "bold")).pack()
+                 bg="#1e272e", fg="#ecf0f1", font=(tema.FUENTE, 10, "bold")).pack()
 
         self.content_area = tk.Frame(self.root, bg="#f1f2f6")
         self.content_area.pack(expand=True, fill="both")
@@ -169,7 +173,7 @@ class AppAsistencia:
             msg_frame = tk.Frame(self.content_area, bg="#f1f2f6")
             msg_frame.pack(expand=True)
             tk.Label(msg_frame, text=f"Módulo de {key.capitalize()} en desarrollo", 
-                     bg="#f1f2f6", fg="#7f8c8d", font=("Segoe UI", 16)).pack()
+                     bg="#f1f2f6", fg="#7f8c8d", font=(tema.FUENTE, 16)).pack()
 
     def on_hover(self, btn):
         if btn["fg"] != "white": 

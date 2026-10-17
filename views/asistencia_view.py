@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 from datetime import datetime, date
 import database
 from views.permisos import verificar_permiso
+from views import tema
 
 
 # Colores por estado de asistencia
@@ -33,12 +34,12 @@ class AsistenciaView(tk.Frame):
         header.pack_propagate(False)
         tk.Label(header, text="📋  Control de Asistencia",
                  bg="#1e272e", fg="white",
-                 font=("Segoe UI", 14, "bold")).pack(side="left", padx=25, pady=12)
+                 font=(tema.FUENTE, 14, "bold")).pack(side="left", padx=25, pady=12)
 
         # Notebook
         style = ttk.Style()
         style.configure("Asist.TNotebook", background="#f1f2f6", borderwidth=0)
-        style.configure("Asist.TNotebook.Tab", font=("Segoe UI", 10, "bold"),
+        style.configure("Asist.TNotebook.Tab", font=(tema.FUENTE, 10, "bold"),
                         padding=[18, 8], background="#dfe6e9", foreground="#636e72")
         style.map("Asist.TNotebook.Tab",
                   background=[("selected", "#ffffff")],
@@ -71,31 +72,31 @@ class AsistenciaView(tk.Frame):
 
         # Grupo
         tk.Label(sel, text="Grupo:", bg="#f8f9fa",
-                 font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 8))
+                 font=(tema.FUENTE, 10, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 8))
         self.var_grupo_lista = tk.StringVar()
         self.cmb_grupo_lista = ttk.Combobox(sel, textvariable=self.var_grupo_lista,
                                              state="readonly", width=52,
-                                             font=("Segoe UI", 10))
+                                             font=(tema.FUENTE, 10))
         self.cmb_grupo_lista.grid(row=0, column=1, padx=(0, 15))
         self.cmb_grupo_lista.bind("<<ComboboxSelected>>", lambda e: self._verificar_sesion())
 
         # Fecha
         tk.Label(sel, text="Fecha:", bg="#f8f9fa",
-                 font=("Segoe UI", 10, "bold")).grid(row=0, column=2, sticky="w", padx=(0, 8))
+                 font=(tema.FUENTE, 10, "bold")).grid(row=0, column=2, sticky="w", padx=(0, 8))
         self.var_fecha = tk.StringVar(value=date.today().strftime("%Y-%m-%d"))
         ent_fecha = tk.Entry(sel, textvariable=self.var_fecha,
-                             font=("Segoe UI", 10), width=13, relief="flat",
+                             font=(tema.FUENTE, 10), width=13, relief="flat",
                              bg="white", highlightthickness=1,
                              highlightbackground="#dfe6e9")
         ent_fecha.grid(row=0, column=3, padx=(0, 10), ipady=4)
 
         tk.Button(sel, text="🔍 Cargar",
-                  bg="#2980b9", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#2980b9", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=4,
                   command=self._cargar_lista).grid(row=0, column=4, padx=(0, 8))
 
         tk.Button(sel, text="⟳",
-                  bg="#636e72", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=8, pady=4,
                   command=self._refrescar_grupos_lista).grid(row=0, column=5)
 
@@ -103,27 +104,27 @@ class AsistenciaView(tk.Frame):
         leyenda = tk.Frame(f, bg="white", pady=8)
         leyenda.pack(fill="x", padx=20)
         tk.Label(leyenda, text="Estados:", bg="white",
-                 font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 10))
+                 font=(tema.FUENTE, 9, "bold")).pack(side="left", padx=(0, 10))
         for cod, cfg in ESTADO_CONFIG.items():
             tk.Label(leyenda, text=f" {cfg['short']} = {cfg['label']} ",
                      bg=cfg["color"], fg=cfg["fg"],
-                     font=("Segoe UI", 8, "bold"),
+                     font=(tema.FUENTE, 8, "bold"),
                      relief="flat", padx=6, pady=2).pack(side="left", padx=3)
 
         # Banner de estado sesión
         self.lbl_banner = tk.Label(f, text="", bg="white",
-                                    font=("Segoe UI", 9, "italic"), fg="#636e72")
+                                    font=(tema.FUENTE, 9, "italic"), fg="#636e72")
         self.lbl_banner.pack(fill="x", padx=20)
 
         # Acciones rápidas
         acc = tk.Frame(f, bg="white", pady=6)
         acc.pack(fill="x", padx=20)
         tk.Label(acc, text="Marcar todos:", bg="white",
-                 font=("Segoe UI", 9)).pack(side="left", padx=(0, 8))
+                 font=(tema.FUENTE, 9)).pack(side="left", padx=(0, 8))
         for cod, cfg in ESTADO_CONFIG.items():
             tk.Button(acc, text=cfg["label"],
                       bg=cfg["color"], fg=cfg["fg"],
-                      font=("Segoe UI", 8, "bold"),
+                      font=(tema.FUENTE, 8, "bold"),
                       relief="flat", cursor="hand2", padx=10, pady=3,
                       command=lambda c=cod: self._marcar_todos(c)).pack(side="left", padx=3)
 
@@ -162,7 +163,7 @@ class AsistenciaView(tk.Frame):
         # Botón guardar
         self.btn_guardar = tk.Button(f, text="💾  Guardar Asistencia",
                                       bg="#27ae60", fg="white",
-                                      font=("Segoe UI", 11, "bold"),
+                                      font=(tema.FUENTE, 11, "bold"),
                                       relief="flat", cursor="hand2",
                                       padx=20, pady=9,
                                       command=self._guardar_asistencia,
@@ -356,20 +357,20 @@ class AsistenciaView(tk.Frame):
         filtros.pack(fill="x")
 
         tk.Label(filtros, text="Grupo:", bg="#f8f9fa",
-                 font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 8))
+                 font=(tema.FUENTE, 10, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 8))
         self.var_grupo_hist = tk.StringVar()
         self.cmb_grupo_hist = ttk.Combobox(filtros, textvariable=self.var_grupo_hist,
                                             state="readonly", width=52,
-                                            font=("Segoe UI", 10))
+                                            font=(tema.FUENTE, 10))
         self.cmb_grupo_hist.grid(row=0, column=1, padx=(0, 15))
 
         tk.Button(filtros, text="📊 Ver Historial",
-                  bg="#2980b9", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#2980b9", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=4,
                   command=self._cargar_historial).grid(row=0, column=2, padx=(0, 8))
 
         tk.Button(filtros, text="⟳",
-                  bg="#636e72", fg="white", font=("Segoe UI", 9, "bold"),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=8, pady=4,
                   command=self._refrescar_grupos_hist).grid(row=0, column=3)
 
@@ -387,7 +388,7 @@ class AsistenciaView(tk.Frame):
 
         tk.Label(top, text="📅  Sesiones Registradas",
                  bg="#2d3436", fg="white",
-                 font=("Segoe UI", 10, "bold")).pack(fill="x", ipady=6)
+                 font=(tema.FUENTE, 10, "bold")).pack(fill="x", ipady=6)
 
         cols_s = ("ID", "Fecha", "Total", "Presentes", "Ausentes",
                   "Tardías", "Excusas", "Justificadas", "% Asistencia", "Registrado por")
@@ -409,7 +410,7 @@ class AsistenciaView(tk.Frame):
 
         # Botón eliminar sesión
         tk.Button(top, text="🗑  Eliminar sesión seleccionada",
-                  bg="#e74c3c", fg="white", font=("Segoe UI", 9),
+                  bg="#e74c3c", fg="white", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=10, pady=4,
                   command=self._eliminar_sesion).pack(pady=(0, 6))
 
@@ -419,7 +420,7 @@ class AsistenciaView(tk.Frame):
 
         self.lbl_detalle_titulo = tk.Label(bot, text="🎓  Detalle de Sesión",
                                             bg="#636e72", fg="white",
-                                            font=("Segoe UI", 10, "bold"))
+                                            font=(tema.FUENTE, 10, "bold"))
         self.lbl_detalle_titulo.pack(fill="x", ipady=6)
 
         cols_d = ("DNI", "Nombres", "Apellidos", "Estado", "Observación")

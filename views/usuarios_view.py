@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import re
 import database
 from views.permisos import tiene_permiso, verificar_permiso
+from views import tema
 
 
 # =============================================================================
@@ -25,15 +26,15 @@ class UsuariosView(tk.Frame):
         header.pack_propagate(False)
         tk.Label(header, text="👤  Gestión de Usuarios",
                  bg="#1e272e", fg="white",
-                 font=("Segoe UI", 14, "bold")).pack(side="left", padx=25, pady=12)
+                 font=(tema.FUENTE, 14, "bold")).pack(side="left", padx=25, pady=12)
         tk.Label(header, text=f"Rol: {self.rol_actual}",
                  bg="#1e272e", fg="#95a5a6",
-                 font=("Segoe UI", 9)).pack(side="right", padx=25)
+                 font=(tema.FUENTE, 9)).pack(side="right", padx=25)
 
         # Notebook
         style = ttk.Style()
         style.configure("Usr.TNotebook", background="#f1f2f6", borderwidth=0)
-        style.configure("Usr.TNotebook.Tab", font=("Segoe UI", 10, "bold"),
+        style.configure("Usr.TNotebook.Tab", font=(tema.FUENTE, 10, "bold"),
                         padding=[18, 8], background="#dfe6e9", foreground="#636e72")
         style.map("Usr.TNotebook.Tab",
                   background=[("selected", "#ffffff")],
@@ -65,31 +66,31 @@ class UsuariosView(tk.Frame):
 
         if self.es_gestor:
             tk.Button(toolbar, text="＋  Nuevo Usuario",
-                      bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                      bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                       relief="flat", cursor="hand2", padx=14, pady=6,
                       command=self._nuevo_usuario).pack(side="left", padx=(0, 8))
 
             tk.Button(toolbar, text="✏  Editar",
-                      bg="#2980b9", fg="white", font=("Segoe UI", 10, "bold"),
+                      bg="#2980b9", fg="white", font=(tema.FUENTE, 10, "bold"),
                       relief="flat", cursor="hand2", padx=14, pady=6,
                       command=self._editar_usuario).pack(side="left", padx=(0, 8))
 
             tk.Button(toolbar, text="🔄  Resetear Contraseña",
-                      bg="#e67e22", fg="white", font=("Segoe UI", 10, "bold"),
+                      bg="#e67e22", fg="white", font=(tema.FUENTE, 10, "bold"),
                       relief="flat", cursor="hand2", padx=14, pady=6,
                       command=self._resetear_password).pack(side="left", padx=(0, 8))
 
             tk.Button(toolbar, text="🔒  Bloquear / Desbloquear",
-                      bg="#e74c3c", fg="white", font=("Segoe UI", 10, "bold"),
+                      bg="#e74c3c", fg="white", font=(tema.FUENTE, 10, "bold"),
                       relief="flat", cursor="hand2", padx=14, pady=6,
                       command=self._toggle_bloqueo).pack(side="left", padx=(0, 8))
         else:
             tk.Label(toolbar,
                      text="ℹ️  Solo visualización — contacte al Admin para cambios.",
-                     bg="white", fg="#7f8c8d", font=("Segoe UI", 9, "italic")).pack(side="left")
+                     bg="white", fg="#7f8c8d", font=(tema.FUENTE, 9, "italic")).pack(side="left")
 
         tk.Button(toolbar, text="⟳  Actualizar",
-                  bg="#636e72", fg="white", font=("Segoe UI", 10),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._cargar_usuarios).pack(side="right")
 
@@ -97,11 +98,11 @@ class UsuariosView(tk.Frame):
         filtro_f = tk.Frame(f, bg="white")
         filtro_f.pack(fill="x", padx=15, pady=(0, 8))
         tk.Label(filtro_f, text="🔍 Buscar:", bg="white",
-                 font=("Segoe UI", 9)).pack(side="left")
+                 font=(tema.FUENTE, 9)).pack(side="left")
         self.var_filtro = tk.StringVar()
         self.var_filtro.trace("w", lambda *a: self._filtrar())
         tk.Entry(filtro_f, textvariable=self.var_filtro,
-                 font=("Segoe UI", 10), relief="flat", bg="#f1f2f6",
+                 font=(tema.FUENTE, 10), relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9",
                  width=35).pack(side="left", padx=8, ipady=4)
 
@@ -117,7 +118,7 @@ class UsuariosView(tk.Frame):
         self.tree.tag_configure("activo",    background="#ffffff")
         self.tree.tag_configure("bloqueado", background="#fadbd8", foreground="#922b21")
         self.tree.tag_configure("par",       background="#f8f9fa")
-        self.tree.tag_configure("yo",        foreground="#1a5276", font=("Segoe UI", 9, "bold"))
+        self.tree.tag_configure("yo",        foreground="#1a5276", font=(tema.FUENTE, 9, "bold"))
 
         sc = ttk.Scrollbar(f, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sc.set)
@@ -239,21 +240,21 @@ class UsuariosView(tk.Frame):
 
         tk.Label(card, text="🔑  Cambiar Mi Contraseña",
                  bg="white", fg="#1e272e",
-                 font=("Segoe UI", 14, "bold")).pack(pady=(0, 5))
+                 font=(tema.FUENTE, 14, "bold")).pack(pady=(0, 5))
 
         tk.Label(card,
                  text="Ingresa tu contraseña actual y la nueva para actualizar tus credenciales.",
-                 bg="white", fg="#7f8c8d", font=("Segoe UI", 9),
+                 bg="white", fg="#7f8c8d", font=(tema.FUENTE, 9),
                  wraplength=380).pack(pady=(0, 25))
 
         def campo_pwd(label, var):
             tk.Label(card, text=label, bg="white",
-                     font=("Segoe UI", 9, "bold"), anchor="w",
+                     font=(tema.FUENTE, 9, "bold"), anchor="w",
                      width=38).pack(fill="x")
             frame = tk.Frame(card, bg="white")
             frame.pack(fill="x", pady=(3, 15))
             ent = tk.Entry(frame, textvariable=var, show="●",
-                           font=("Segoe UI", 11), relief="flat", bg="#f1f2f6",
+                           font=(tema.FUENTE, 11), relief="flat", bg="#f1f2f6",
                            highlightthickness=1, highlightbackground="#dfe6e9",
                            width=32)
             ent.pack(side="left", ipady=6)
@@ -262,7 +263,7 @@ class UsuariosView(tk.Frame):
             def toggle(e=ent, v=var_show):
                 e.config(show="" if v.get() else "●")
             tk.Checkbutton(frame, text="👁", variable=var_show,
-                           bg="white", font=("Segoe UI", 10),
+                           bg="white", font=(tema.FUENTE, 10),
                            relief="flat", cursor="hand2",
                            command=lambda e=ent, v=var_show: e.config(
                                show="" if v.get() else "●")).pack(side="left", padx=6)
@@ -281,17 +282,17 @@ class UsuariosView(tk.Frame):
         req.pack(fill="x", pady=(0, 20))
         tk.Label(req, text="Requisitos de contraseña:",
                  bg="#eaf4fb", fg="#2980b9",
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+                 font=(tema.FUENTE, 8, "bold")).pack(anchor="w")
         for r in ["• Mínimo 8 caracteres",
                   "• Al menos una mayúscula y una minúscula",
                   "• Al menos un número",
                   "• Al menos un carácter especial (!@#$%^&*)"]:
             tk.Label(req, text=r, bg="#eaf4fb", fg="#2980b9",
-                     font=("Segoe UI", 8)).pack(anchor="w")
+                     font=(tema.FUENTE, 8)).pack(anchor="w")
 
         tk.Button(card, text="💾  Actualizar Contraseña",
                   bg="#27ae60", fg="white",
-                  font=("Segoe UI", 11, "bold"),
+                  font=(tema.FUENTE, 11, "bold"),
                   relief="flat", cursor="hand2",
                   padx=20, pady=9,
                   command=self._cambiar_password).pack()
@@ -394,17 +395,17 @@ class FormUsuario(tk.Toplevel):
     def _build_ui(self):
         titulo = "✏  Editar Usuario" if self.editando else "➕  Nuevo Usuario"
         tk.Label(self, text=titulo, bg="#1e272e", fg="white",
-                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=10)
+                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=10)
 
         form = tk.Frame(self, bg="white", padx=35, pady=20)
         form.pack(fill="both", expand=True)
 
         def lbl(t):
             tk.Label(form, text=t, bg="white",
-                     font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+                     font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
 
         def entrada(var, placeholder=""):
-            e = tk.Entry(form, textvariable=var, font=("Segoe UI", 10),
+            e = tk.Entry(form, textvariable=var, font=(tema.FUENTE, 10),
                          relief="flat", bg="#f1f2f6",
                          highlightthickness=1, highlightbackground="#dfe6e9")
             e.pack(fill="x", pady=(3, 12), ipady=5)
@@ -421,15 +422,15 @@ class FormUsuario(tk.Toplevel):
         self.var_pnom = tk.StringVar()
         self.var_pape = tk.StringVar()
         tk.Label(col1, text="Primer Nombre *", bg="white",
-                 font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
-        tk.Entry(col1, textvariable=self.var_pnom, font=("Segoe UI", 10),
+                 font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
+        tk.Entry(col1, textvariable=self.var_pnom, font=(tema.FUENTE, 10),
                  relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9").pack(
                  fill="x", pady=(3, 12), ipady=5)
 
         tk.Label(col2, text="Primer Apellido", bg="white",
-                 font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
-        tk.Entry(col2, textvariable=self.var_pape, font=("Segoe UI", 10),
+                 font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
+        tk.Entry(col2, textvariable=self.var_pape, font=(tema.FUENTE, 10),
                  relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9").pack(
                  fill="x", pady=(3, 12), ipady=5)
@@ -447,7 +448,7 @@ class FormUsuario(tk.Toplevel):
         self._rol_display = [r[1] for r in self.roles_lista]
         self.cmb_rol = ttk.Combobox(form, textvariable=self.var_rol,
                                      state="readonly", values=self._rol_display,
-                                     font=("Segoe UI", 10))
+                                     font=(tema.FUENTE, 10))
         self.cmb_rol.pack(fill="x", pady=(3, 12), ipady=4)
 
         # Contraseña solo en modo nuevo
@@ -457,29 +458,29 @@ class FormUsuario(tk.Toplevel):
             pwd_frame.pack(fill="x", pady=(3, 4))
             self.var_pwd = tk.StringVar()
             self.ent_pwd = tk.Entry(pwd_frame, textvariable=self.var_pwd,
-                                    show="●", font=("Segoe UI", 10),
+                                    show="●", font=(tema.FUENTE, 10),
                                     relief="flat", bg="#f1f2f6",
                                     highlightthickness=1, highlightbackground="#dfe6e9")
             self.ent_pwd.pack(side="left", fill="x", expand=True, ipady=5)
             var_show = tk.BooleanVar()
             tk.Checkbutton(pwd_frame, text="👁", variable=var_show, bg="white",
-                           font=("Segoe UI", 10), relief="flat", cursor="hand2",
+                           font=(tema.FUENTE, 10), relief="flat", cursor="hand2",
                            command=lambda: self.ent_pwd.config(
                                show="" if var_show.get() else "●")).pack(side="left", padx=6)
 
             tk.Label(form,
                      text="Mín. 8 chars · mayúscula · número · carácter especial",
-                     bg="white", fg="#7f8c8d", font=("Segoe UI", 8)).pack(anchor="w", pady=(0, 8))
+                     bg="white", fg="#7f8c8d", font=(tema.FUENTE, 8)).pack(anchor="w", pady=(0, 8))
 
         # Botones
         btn_f = tk.Frame(self, bg="white", pady=12)
         btn_f.pack(fill="x", padx=35)
         tk.Button(btn_f, text="💾  Guardar",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self._guardar).pack(side="left", padx=(0, 10))
         tk.Button(btn_f, text="Cancelar",
-                  bg="#ecf0f1", fg="#2d3436", font=("Segoe UI", 10),
+                  bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self.destroy).pack(side="left")
 
@@ -589,35 +590,35 @@ class VentanaPasswordTemporal(tk.Toplevel):
 
         tk.Label(self, text="🔄  Contraseña Reseteada",
                  bg="#e67e22", fg="white",
-                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=12)
+                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=12)
 
         body = tk.Frame(self, bg="white", padx=30, pady=20)
         body.pack(fill="both", expand=True)
 
         tk.Label(body, text=f"Usuario: {username}",
                  bg="white", fg="#2d3436",
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 15))
+                 font=(tema.FUENTE, 10, "bold")).pack(anchor="w", pady=(0, 15))
 
         tk.Label(body, text="Contraseña temporal:",
                  bg="white", fg="#7f8c8d",
-                 font=("Segoe UI", 9)).pack(anchor="w")
+                 font=(tema.FUENTE, 9)).pack(anchor="w")
 
         pwd_frame = tk.Frame(body, bg="#fef9e7", relief="solid", bd=1)
         pwd_frame.pack(fill="x", pady=(5, 15), ipady=10)
         tk.Label(pwd_frame, text=password_temp,
                  bg="#fef9e7", fg="#1e272e",
-                 font=("Courier New", 14, "bold")).pack()
+                 font=(tema.FUENTE_MONO, 14, "bold")).pack()
 
         tk.Label(body,
                  text="⚠  Comparta esta contraseña con el usuario de forma segura.\n"
                       "El usuario deberá cambiarla en su próximo acceso.",
                  bg="white", fg="#e74c3c",
-                 font=("Segoe UI", 8),
+                 font=(tema.FUENTE, 8),
                  justify="left", wraplength=360).pack(anchor="w", pady=(0, 15))
 
         tk.Button(body, text="✅  Entendido — Cerrar",
                   bg="#27ae60", fg="white",
-                  font=("Segoe UI", 10, "bold"),
+                  font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2",
                   padx=20, pady=7,
                   command=self.destroy).pack()

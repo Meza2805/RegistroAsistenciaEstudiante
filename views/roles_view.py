@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
+from views import tema
 
 MODULOS_LABELS = {
     "configuracion": ("⚙️", "Configuración"),
@@ -31,12 +32,12 @@ class RolesView(tk.Frame):
         header.pack_propagate(False)
         tk.Label(header, text="🔐  Gestión de Roles y Permisos",
                  bg="#1e272e", fg="white",
-                 font=("Segoe UI", 14, "bold")).pack(side="left", padx=25, pady=12)
+                 font=(tema.FUENTE, 14, "bold")).pack(side="left", padx=25, pady=12)
 
         # Notebook
         style = ttk.Style()
         style.configure("Roles.TNotebook", background="#f1f2f6", borderwidth=0)
-        style.configure("Roles.TNotebook.Tab", font=("Segoe UI", 10, "bold"),
+        style.configure("Roles.TNotebook.Tab", font=(tema.FUENTE, 10, "bold"),
                         padding=[18, 8], background="#dfe6e9", foreground="#636e72")
         style.map("Roles.TNotebook.Tab",
                   background=[("selected", "#ffffff")],
@@ -68,22 +69,22 @@ class RolesView(tk.Frame):
         toolbar.pack(fill="x", padx=15)
 
         tk.Button(toolbar, text="＋  Nuevo Rol",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._abrir_form_rol).pack(side="left", padx=(0, 8))
 
         tk.Button(toolbar, text="✏  Editar",
-                  bg="#2980b9", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#2980b9", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._editar_rol).pack(side="left", padx=(0, 8))
 
         tk.Button(toolbar, text="🛡️  Ver Permisos",
-                  bg="#8e44ad", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#8e44ad", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._ir_a_permisos).pack(side="left", padx=(0, 8))
 
         tk.Button(toolbar, text="⟳  Actualizar",
-                  bg="#636e72", fg="white", font=("Segoe UI", 10),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._cargar_roles).pack(side="right")
 
@@ -92,7 +93,7 @@ class RolesView(tk.Frame):
         info.pack(fill="x", padx=15, pady=(0, 8))
         tk.Label(info, text="ℹ️  Los roles base (Docente, Admin, Creador) no pueden eliminarse. "
                             "Puede crear roles personalizados con permisos a medida.",
-                 bg="#eaf4fb", fg="#2980b9", font=("Segoe UI", 9),
+                 bg="#eaf4fb", fg="#2980b9", font=(tema.FUENTE, 9),
                  wraplength=800, justify="left").pack(anchor="w")
 
         # Tabla
@@ -121,7 +122,7 @@ class RolesView(tk.Frame):
         btn_f = tk.Frame(f, bg="white")
         btn_f.pack(fill="x", padx=15, pady=(0, 10))
         tk.Button(btn_f, text="🔴  Desactivar / 🟢  Activar seleccionado",
-                  bg="#ecf0f1", fg="#2d3436", font=("Segoe UI", 9),
+                  bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=5,
                   command=self._toggle_estado_rol).pack(side="left")
 
@@ -222,24 +223,24 @@ class RolesView(tk.Frame):
         sel.pack(fill="x")
 
         tk.Label(sel, text="Rol:", bg="#f8f9fa",
-                 font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 10))
+                 font=(tema.FUENTE, 11, "bold")).pack(side="left", padx=(0, 10))
         self.var_rol_perm = tk.StringVar()
         self.cmb_rol_perm = ttk.Combobox(sel, textvariable=self.var_rol_perm,
                                           state="readonly", width=35,
-                                          font=("Segoe UI", 11))
+                                          font=(tema.FUENTE, 11))
         self.cmb_rol_perm.pack(side="left", padx=(0, 12))
         self.cmb_rol_perm.bind("<<ComboboxSelected>>",
                                 lambda e: self._cargar_permisos_para(self._rol_id_actual()))
 
         tk.Button(sel, text="⟳",
-                  bg="#636e72", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=8,
                   command=self._refrescar_combo_roles).pack(side="left")
 
         # Advertencia rol protegido
         self.lbl_aviso_prot = tk.Label(f, text="",
                                         bg="#fef9e7", fg="#d35400",
-                                        font=("Segoe UI", 9, "italic"), pady=6)
+                                        font=(tema.FUENTE, 9, "italic"), pady=6)
         self.lbl_aviso_prot.pack(fill="x", padx=15)
 
         # Separador
@@ -250,12 +251,12 @@ class RolesView(tk.Frame):
         header_grid.pack(fill="x", padx=30, pady=(10, 0))
 
         tk.Label(header_grid, text="Módulo", bg="white",
-                 font=("Segoe UI", 10, "bold"), width=22, anchor="w").grid(row=0, column=0, padx=(0, 10))
+                 font=(tema.FUENTE, 10, "bold"), width=22, anchor="w").grid(row=0, column=0, padx=(0, 10))
         for i, (lbl, color) in enumerate([("👁  Ver", "#2980b9"),
                                            ("✏  Editar", "#27ae60"),
                                            ("🗑  Eliminar", "#e74c3c")]):
             tk.Label(header_grid, text=lbl, bg=color, fg="white",
-                     font=("Segoe UI", 10, "bold"), width=14,
+                     font=(tema.FUENTE, 10, "bold"), width=14,
                      relief="flat", pady=6).grid(row=0, column=i+1, padx=4)
 
         # Grilla de checkboxes
@@ -269,7 +270,7 @@ class RolesView(tk.Frame):
             row_f.pack(fill="x")
 
             tk.Label(row_f, text=f"{icon}  {label}", bg=bg,
-                     font=("Segoe UI", 10), width=24, anchor="w").pack(side="left", padx=(10, 20))
+                     font=(tema.FUENTE, 10), width=24, anchor="w").pack(side="left", padx=(10, 20))
 
             self._perm_vars[mod] = {}
             for accion, color in [("ver", "#d6eaf8"), ("editar", "#d5f5e3"), ("eliminar", "#fadbd8")]:
@@ -287,24 +288,24 @@ class RolesView(tk.Frame):
 
         self.btn_guardar_perm = tk.Button(btn_frame, text="💾  Guardar Permisos",
                                            bg="#27ae60", fg="white",
-                                           font=("Segoe UI", 11, "bold"),
+                                           font=(tema.FUENTE, 11, "bold"),
                                            relief="flat", cursor="hand2",
                                            padx=20, pady=9,
                                            command=self._guardar_permisos)
         self.btn_guardar_perm.pack(side="left", padx=(0, 15))
 
         tk.Button(btn_frame, text="↩  Marcar todo Ver",
-                  bg="#2980b9", fg="white", font=("Segoe UI", 9),
+                  bg="#2980b9", fg="white", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=6,
                   command=lambda: self._marcar_columna("ver", True)).pack(side="left", padx=(0, 8))
 
         tk.Button(btn_frame, text="✅  Marcar todos",
-                  bg="#636e72", fg="white", font=("Segoe UI", 9),
+                  bg="#636e72", fg="white", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=6,
                   command=self._marcar_todos).pack(side="left", padx=(0, 8))
 
         tk.Button(btn_frame, text="❌  Desmarcar todos",
-                  bg="#e74c3c", fg="white", font=("Segoe UI", 9),
+                  bg="#e74c3c", fg="white", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=6,
                   command=self._desmarcar_todos).pack(side="left")
 
@@ -422,15 +423,15 @@ class FormRol(tk.Toplevel):
     def _build_ui(self):
         titulo = "✏  Editar Rol" if self.editando else "➕  Nuevo Rol"
         tk.Label(self, text=titulo, bg="#1e272e", fg="white",
-                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=10)
+                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=10)
 
         form = tk.Frame(self, bg="white", padx=35, pady=25)
         form.pack(fill="both", expand=True)
 
         def campo(label, var, placeholder=""):
             tk.Label(form, text=label, bg="white",
-                     font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
-            ent = tk.Entry(form, textvariable=var, font=("Segoe UI", 11),
+                     font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
+            ent = tk.Entry(form, textvariable=var, font=(tema.FUENTE, 11),
                            relief="flat", bg="#f1f2f6",
                            highlightthickness=1, highlightbackground="#dfe6e9")
             ent.pack(fill="x", pady=(3, 15), ipady=6)
@@ -445,11 +446,11 @@ class FormRol(tk.Toplevel):
         btn_f = tk.Frame(self, bg="white", pady=10)
         btn_f.pack(fill="x", padx=35)
         tk.Button(btn_f, text="💾  Guardar",
-                  bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"),
+                  bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self._guardar).pack(side="left", padx=(0, 10))
         tk.Button(btn_f, text="Cancelar",
-                  bg="#ecf0f1", fg="#2d3436", font=("Segoe UI", 10),
+                  bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=20, pady=7,
                   command=self.destroy).pack(side="left")
 

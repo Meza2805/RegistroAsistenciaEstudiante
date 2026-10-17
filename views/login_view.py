@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import database
 import sys
+from views import tema
 
 class LoginView(tk.Toplevel):
     def __init__(self, parent, on_success):
@@ -33,10 +34,10 @@ class LoginView(tk.Toplevel):
 
     def setup_ui(self):
         # Logo o Ícono Título
-        tk.Label(self, text="🔑", font=("Segoe UI", 50), bg="white").pack(pady=(40, 10))
-        tk.Label(self, text="Bienvenido al Sistema", font=("Segoe UI", 16, "bold"), 
+        tk.Label(self, text="🔑", font=(tema.FUENTE, 50), bg="white").pack(pady=(40, 10))
+        tk.Label(self, text="Bienvenido al Sistema", font=(tema.FUENTE, 16, "bold"), 
                  bg="white", fg="#2c3e50").pack()
-        tk.Label(self, text="Por favor, identifíquese", font=("Segoe UI", 10), 
+        tk.Label(self, text="Por favor, identifíquese", font=(tema.FUENTE, 10), 
                  bg="white", fg="#7f8c8d").pack(pady=(0, 30))
 
         # Contenedor de campos
@@ -44,23 +45,23 @@ class LoginView(tk.Toplevel):
         form_frame.pack(fill="x")
 
         # --- USUARIO ---
-        tk.Label(form_frame, text="Usuario", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.ent_user = tk.Entry(form_frame, font=("Segoe UI", 12), relief="flat", bg="#f1f2f6", highlightthickness=1)
+        tk.Label(form_frame, text="Usuario", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.ent_user = tk.Entry(form_frame, font=(tema.FUENTE, 12), relief="flat", bg="#f1f2f6", highlightthickness=1)
         self.ent_user.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
         self.ent_user.pack(fill="x", pady=(5, 15), ipady=5)
 
         # --- CONTRASEÑA (ESTILO WEB) ---
-        tk.Label(form_frame, text="Contraseña", bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(form_frame, text="Contraseña", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
         
         pass_container = tk.Frame(form_frame, bg="#f1f2f6", highlightthickness=1)
         pass_container.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
         pass_container.pack(fill="x", pady=(5, 25))
 
-        self.ent_pass = tk.Entry(pass_container, font=("Segoe UI", 12), relief="flat", 
+        self.ent_pass = tk.Entry(pass_container, font=(tema.FUENTE, 12), relief="flat", 
                                  bg="#f1f2f6", show="●", bd=0)
         self.ent_pass.pack(side="left", fill="x", expand=True, padx=(10, 0), ipady=5)
         
-        self.btn_ojo = tk.Button(pass_container, text="👁️", font=("Segoe UI", 12), 
+        self.btn_ojo = tk.Button(pass_container, text="👁️", font=(tema.FUENTE, 12), 
                                  bg="#f1f2f6", relief="flat", activebackground="#f1f2f6",
                                  cursor="hand2", command=self.toggle_password, bd=0)
         self.btn_ojo.pack(side="right", padx=5)
@@ -70,13 +71,13 @@ class LoginView(tk.Toplevel):
         # --- BOTONES DE ACCIÓN ---
         # Botón Entrar
         btn_login = tk.Button(self, text="INICIAR SESIÓN", bg="#3498db", fg="white", 
-                                font=("Segoe UI", 11, "bold"), relief="flat", cursor="hand2",
+                                font=(tema.FUENTE, 11, "bold"), relief="flat", cursor="hand2",
                                 command=self.intentar_login)
         btn_login.pack(fill="x", padx=40, pady=(10, 5), ipady=8)
 
         # Botón Cancelar/Salir
         btn_cancelar = tk.Button(self, text="SALIR DEL SISTEMA", bg="white", fg="#95a5a6", 
-                                font=("Segoe UI", 9), relief="flat", cursor="hand2",
+                                font=(tema.FUENTE, 9), relief="flat", cursor="hand2",
                                 activebackground="white", activeforeground="#c0392b",
                                 command=self.salir_sistema)
         btn_cancelar.pack(fill="x", padx=40, pady=5)
@@ -151,31 +152,31 @@ class CambioPasswordObligatorio(tk.Toplevel):
         self.focus_force()
 
         tk.Label(self, text="🔒  Cambie su contraseña", bg="#e67e22", fg="white",
-                 font=("Segoe UI", 12, "bold")).pack(fill="x", ipady=12)
+                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=12)
         tk.Label(self, text="Su contraseña fue asignada por un administrador.\n"
                             "Debe definir una nueva para continuar.",
-                 bg="white", fg="#7f8c8d", font=("Segoe UI", 9)).pack(pady=(15, 10))
+                 bg="white", fg="#7f8c8d", font=(tema.FUENTE, 9)).pack(pady=(15, 10))
 
         form = tk.Frame(self, bg="white", padx=40)
         form.pack(fill="x")
         self.ent_nueva = self._campo(form, "Nueva contraseña")
         self.ent_confirma = self._campo(form, "Confirmar contraseña")
         tk.Label(form, text="Mín. 8 caracteres, con mayúscula, minúscula, número y carácter especial.",
-                 bg="white", fg="#95a5a6", font=("Segoe UI", 8), wraplength=320,
+                 bg="white", fg="#95a5a6", font=(tema.FUENTE, 8), wraplength=320,
                  justify="left").pack(anchor="w")
 
         tk.Button(self, text="GUARDAR Y ENTRAR", bg="#27ae60", fg="white",
-                  font=("Segoe UI", 10, "bold"), relief="flat", cursor="hand2",
+                  font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2",
                   command=self._guardar).pack(fill="x", padx=40, pady=(15, 5), ipady=6)
-        tk.Button(self, text="Cancelar", bg="white", fg="#95a5a6", font=("Segoe UI", 9),
+        tk.Button(self, text="Cancelar", bg="white", fg="#95a5a6", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", command=self.destroy).pack()
 
         self.ent_nueva.focus()
         self.bind('<Return>', lambda e: self._guardar())
 
     def _campo(self, parent, texto):
-        tk.Label(parent, text=texto, bg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        ent = tk.Entry(parent, font=("Segoe UI", 11), relief="flat", bg="#f1f2f6",
+        tk.Label(parent, text=texto, bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        ent = tk.Entry(parent, font=(tema.FUENTE, 11), relief="flat", bg="#f1f2f6",
                        highlightthickness=1, show="●")
         ent.config(highlightbackground="#f1f2f6", highlightcolor="#3498db")
         ent.pack(fill="x", pady=(3, 10), ipady=4)
