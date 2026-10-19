@@ -204,6 +204,11 @@ class RegistroEstudianteFrame(tk.Frame):
         self.ent_s_apellido = tk.Entry(col_sa, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_s_apellido.pack(fill="x", ipady=3)
 
+        tk.Label(container, text="Sexo", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
+        self.cb_sexo = ttk.Combobox(container, values=["", "Femenino", "Masculino"], state="readonly",
+                                    font=(tema.FUENTE, 10))
+        self.cb_sexo.pack(fill="x", pady=(2, 10))
+
         tk.Label(container, text="Teléfono Celular (8 dígitos)", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
         self.ent_tel = tk.Entry(container, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_tel.pack(fill="x", pady=(2, 10), ipady=3)
@@ -324,9 +329,11 @@ class RegistroEstudianteFrame(tk.Frame):
     def cargar_datos(self, filtro=""):
         for item in self.tabla.get_children(): self.tabla.delete(item)
         filtro = filtro.upper()
+        self._extra = {}  # id -> (dirección, sexo): datos que no se muestran en la tabla
         try:
             for fila in database.obtener_todos_estudiantes():
                 datos = list(fila)
+                self._extra[fila[0]] = (fila[10] or "", fila[11])
                 
                 # Formatear el DNI visualmente en la tabla si es cédula
                 if len(datos[1]) == 14 and datos[1][-1].isalpha():
@@ -352,6 +359,7 @@ class RegistroEstudianteFrame(tk.Frame):
         sa = self.ent_s_apellido.get().strip().upper()
         tel = self.ent_tel.get().strip()
         dir = self.txt_dir.get("1.0", tk.END).strip().upper()
+        sexo = {"Femenino": "F", "Masculino": "M"}.get(self.cb_sexo.get())
 
         if not dni_visual or not pn or not pa:
             messagebox.showwarning("Atención", "Campos con (*) son obligatorios.")
@@ -366,10 +374,10 @@ class RegistroEstudianteFrame(tk.Frame):
 
         try:
             if self.edit_id is None:
-                database.insertar_estudiante(dni_bd, nombres_completos, apellidos_completos, "", dir, tel, self.usuario_id)
+                database.insertar_estudiante(dni_bd, nombres_completos, apellidos_completos, "", dir, tel, self.usuario_id, sexo)
                 messagebox.showinfo("Éxito", "Estudiante registrado.")
             else:
-                database.actualizar_estudiante(self.edit_id, dni_bd, nombres_completos, apellidos_completos, dir, tel, self.usuario_id)
+                database.actualizar_estudiante(self.edit_id, dni_bd, nombres_completos, apellidos_completos, dir, tel, self.usuario_id, sexo)
                 messagebox.showinfo("Éxito", "Datos actualizados.")
             self.limpiar_formulario()
             self.cargar_datos()
@@ -399,6 +407,9 @@ class RegistroEstudianteFrame(tk.Frame):
         self.ent_s_apellido.insert(0, " ".join(apellidos[1:]) if len(apellidos) > 1 else "")
         
         if v[4] != "None": self.ent_tel.insert(0, v[4])
+        direccion, sexo = self._extra.get(self.edit_id, ("", None))
+        self.txt_dir.insert("1.0", direccion)
+        self.cb_sexo.set({"F": "Femenino", "M": "Masculino"}.get(sexo, ""))
         self.btn_save.config(text="ACTUALIZAR ESTUDIANTE", bg="#f39c12")
         self.btn_cancel.pack(fill="x", pady=2)
 
@@ -409,6 +420,7 @@ class RegistroEstudianteFrame(tk.Frame):
         self.ent_p_nombre.delete(0, tk.END); self.ent_s_nombre.delete(0, tk.END)
         self.ent_p_apellido.delete(0, tk.END); self.ent_s_apellido.delete(0, tk.END)
         self.ent_tel.delete(0, tk.END); self.txt_dir.delete("1.0", tk.END)
+        self.cb_sexo.set("")
         self.btn_save.config(text="GUARDAR ESTUDIANTE", bg="#27ae60")
         self.btn_cancel.pack_forget()
 

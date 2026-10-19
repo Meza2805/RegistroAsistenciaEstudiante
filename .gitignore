@@ -21,3 +21,5 @@ venv/
 *.ods
 *.csv
 ~$*
+# ...excepto la plantilla oficial del Cuaderno Docente (sin datos personales)
+!plantillas/*.xlsx

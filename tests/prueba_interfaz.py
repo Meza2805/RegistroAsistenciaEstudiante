@@ -1,0 +1,312 @@
+"""
+Prueba automática de la interfaz de SPAE (abre ventanas unos segundos; no la toque).
+Usa una base de datos temporal: no modifica sus datos reales.
+
+    python3 tests/prueba_interfaz.py
+
+Requiere python3-tk y un escritorio (DISPLAY). `unittest discover` no la ejecuta.
+"""
+import os
+import sys
+import tempfile
+import traceback
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="spae_ui_")
+sys.path.insert(0, REPO)
+os.chdir(REPO)
+
+import tkinter as tk  # noqa: E402
+from tkinter import filedialog, messagebox  # noqa: E402
+
+# --- Los diálogos se registran en vez de bloquear ---
+LOG = []
+
+
+def _falso(tipo, resp):
+    def f(title=None, message=None, **kw):
+        LOG.append((tipo, title, message))
+        return resp
+    return f
+
+
+messagebox.showinfo = _falso("info", "ok")
+messagebox.showwarning = _falso("warning", "ok")
+messagebox.showerror = _falso("error", "ok")
+messagebox.askyesno = _falso("askyesno", True)
+messagebox.askquestion = _falso("askquestion", "yes")
+
+ERRORES = []
+
+
+def check(nombre, cond, extra=""):
+    print(("  OK    " if cond else "  FALLA ") + nombre + (f"  [{extra}]" if extra and not cond else ""))
+    if not cond:
+        ERRORES.append(nombre)
+
+
+def ultimo(tipo=None):
+    return next((m for m in reversed(LOG) if tipo is None or m[0] == tipo), ("", "", ""))
+
+
+import database as db  # noqa: E402
+import main  # noqa: E402
+import views.cuaderno_view as cv  # noqa: E402
+from views import tema  # noqa: E402
+from views.login_view import LoginView, CambioPasswordObligatorio  # noqa: E402
+from views.setup_view import SetupView  # noqa: E402
+
+root = tk.Tk()
+root.report_callback_exception = lambda *a: ERRORES.append("callback: " + "".join(traceback.format_exception(*a)))
+
+
+def toplevels(cls):
+    return [w for w in root.winfo_children() if isinstance(w, cls)]
+
+
+def pump():
+    for _ in range(5):
+        root.update()
+
+
+print("1. Arranque")
+app = main.AppAsistencia(root)
+pump()
+check("arranca sin error (ventana maximizada en Linux)", True)
+check(f"fuente elegida: {tema.FUENTE} / {tema.FUENTE_MONO}", tema.FUENTE != "Segoe UI" or os.name == "nt")
+setup = toplevels(SetupView)
+check("primer arranque muestra Configuración Inicial", len(setup) == 1)
+
+print("2. Crear administrador")
+s = setup[0]
+for k, v in {"nombre": "Rafael", "apellido": "Meza", "email": "", "username": "profe",
+             "password": "débil", "confirma": "débil"}.items():
+    s.entradas[k].insert(0, v)
+s.crear_admin()
+pump()
+check("rechaza contraseña débil", ultimo()[0] == "warning" and toplevels(SetupView))
+for k in ("password", "confirma"):
+    s.entradas[k].delete(0, tk.END)
+    s.entradas[k].insert(0, "Profe#2026x")
+s.crear_admin()
+pump()
+check("crea admin y pasa al login", not toplevels(SetupView) and len(toplevels(LoginView)) == 1)
+
+print("3. Login")
+lg = toplevels(LoginView)[0]
+check("usuario no viene precargado", lg.ent_user.get() == "")
+lg.ent_user.insert(0, "profe")
+for _ in range(db.MAX_INTENTOS_LOGIN):
+    lg.ent_pass.delete(0, tk.END)
+    lg.ent_pass.insert(0, "mala")
+    lg.intentar_login()
+    pump()
+check("bloqueo tras 5 intentos", ultimo()[1] == "Cuenta Bloqueada", ultimo())
+conn = db.obtener_conexion()
+conn.execute("UPDATE Usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL")
+conn.commit()
+conn.close()
+lg.ent_pass.delete(0, tk.END)
+lg.ent_pass.insert(0, "Profe#2026x")
+lg.intentar_login()
+pump()
+check("login correcto abre la ventana principal", root.state() != "withdrawn" and not toplevels(LoginView))
+check("menú del Creador completo", set(app.buttons) == {"config", "estudiantes", "groups", "asistencia"},
+      app.buttons.keys())
+
+print("4. Recorrer todas las vistas (Creador)")
+for key in ["config", "estudiantes", "groups", "asistencia", "home"]:
+    try:
+        app.switch_tab(key)
+        pump()
+        if key == "config":
+            cfg = app.content_area.winfo_children()[0]
+            for _, sub, _, cmd, _ in cfg.menu_options:
+                cmd()
+                pump()
+            check("Configuración: 6 secciones", len(cfg.menu_options) == 6)
+            cfg.toggle_menu()
+            cfg.toggle_menu()
+            pump()
+        if key == "estudiantes":
+            ev = app.content_area.winfo_children()[0]
+            ev.mostrar_asignacion_carnets()
+            pump()
+            ev.mostrar_registro_maestro()
+            pump()
+        if key == "groups":
+            gv = app.content_area.winfo_children()[0]
+            for i in range(4):
+                gv.notebook.select(i)
+                pump()
+        check(f"vista {key}", True)
+    except Exception:
+        check(f"vista {key}", False, traceback.format_exc())
+
+print("5. Datos de prueba y asistencia por la interfaz")
+uid = app.usuario_id
+db.insertar_centro("Sede Central", "UNAN", uid)
+db.insertar_anio("2026", uid)
+db.insertar_asignatura("Matemática", "MAT1", uid)
+db.insertar_turno("Mañana", "07:00", "09:00", uid)
+g = db.insertar_grupo(1, 1, 1, 1, uid)
+e1 = db.insertar_estudiante("0010101900001A", "ANA", "PÉREZ", "", "", "", uid, sexo="F")
+e2 = db.insertar_estudiante("0010101900002B", "LUIS", "GÓMEZ", "", "", "", uid, sexo="M")
+
+
+def vista_grupos(tab):
+    app.switch_tab("groups")
+    pump()
+    vista = app.content_area.winfo_children()[0]
+    vista.notebook.select(tab)
+    pump()
+    if tab == 1:
+        vista._refrescar_combo_grupos()
+        pump()
+    return vista
+
+
+gv = vista_grupos(1)
+for e in (e1, e2):
+    gv.tree_disponibles.selection_set(str(e))
+    gv._inscribir_estudiante()
+    pump()
+check("inscribe 2 estudiantes", len([r for r in db.obtener_estudiantes_de_grupo(g) if r[7]]) == 2)
+
+
+def vista_asistencia(fecha):
+    app.switch_tab("asistencia")
+    pump()
+    vista = app.content_area.winfo_children()[0]
+    vista._refrescar_grupos_lista()
+    vista.var_fecha.set(fecha)
+    vista._cargar_lista()
+    pump()
+    return vista
+
+
+av = vista_asistencia("2026-10-01")
+check("carga lista de 2 estudiantes", len(av.tree_lista.get_children()) == 2)
+av._marcar_todos("P")
+av._guardar_asistencia()
+pump()
+ses = db.obtener_sesion(g, "2026-10-01")
+check("guarda sesión con 2 presentes", ses and [d[5] for d in db.obtener_detalle_sesion(ses[0])] == ["P", "P"])
+
+gv = vista_grupos(1)
+ins_luis = next(r[0] for r in db.obtener_estudiantes_de_grupo(g) if r[1] == e2)
+gv.tree_inscritos.selection_set(str(ins_luis))
+gv._quitar_estudiante()
+pump()
+av = vista_asistencia("2026-10-01")
+check("sesión antigua sigue mostrando al estudiante dado de baja", len(av.tree_lista.get_children()) == 2)
+av = vista_asistencia("2026-10-02")
+check("sesión nueva muestra solo inscritos activos", len(av.tree_lista.get_children()) == 1)
+gv = vista_grupos(1)
+gv.tree_disponibles.selection_set(str(e2))
+gv._inscribir_estudiante()
+pump()
+check("reinscribe al estudiante dado de baja", ultimo()[0] != "error" and
+      len([r for r in db.obtener_estudiantes_de_grupo(g) if r[7]]) == 2, ultimo())
+
+print("6. Calificaciones y Cuaderno Docente")
+salida_xlsx = os.path.join(os.environ["XDG_DATA_HOME"], "cuaderno_prueba.xlsx")
+filedialog.asksaveasfilename = lambda **kw: salida_xlsx
+cv.abrir_archivo = lambda ruta: LOG.append(("abrir", ruta, None))
+db.actualizar_centro(1, "Sede Central", "UNAN", uid, genera_cuaderno=1)
+db.guardar_unidad(g, 1, "Fundamentos")
+id_u = db.obtener_unidades(g)[0][0]
+ev = db.guardar_evaluacion(id_u, "Reto 1", 100)
+db.guardar_actividad(id_u, "A1. Entorno", 30, "2026-10-01", 1, None, None)
+gv = vista_grupos(2)
+ct = gv.tab_calificaciones
+check("Calificaciones muestra la evaluación", f"e{ev}" in ct.tree_notas["columns"], ct.tree_notas["columns"])
+check("Calificaciones lista los estudiantes del grupo", len(ct.tree_notas.get_children()) == 2)
+db.guardar_calificacion(ev, e1, 90)
+ct.cargar()
+pump()
+check("la nota aparece en la grilla", ct.tree_notas.set(str(e1), f"e{ev}") == "90")
+gv.notebook.select(3)
+pump()
+cu = gv.tab_cuaderno
+check("Cuaderno lista el grupo de la sede marcada", cu.id_grupo() == g)
+check("Cuaderno sugiere datos del grupo", cu._vars_datos["carrera_curso"][0].get() == "Matemática")
+for clave, valor in {"codigo_grupo": "CCA-PRUEBA", "nivel_formacion": "Especialización", "carga_horaria": "30",
+                     "fecha_inicio": "2026-09-01", "fecha_fin": "2026-10-31"}.items():
+    cu._vars_datos[clave][0].set(valor)
+cu._vars_dias["Martes"].set(True)
+cu._guardar_datos()
+pump()
+check("guarda los datos generales", (db.obtener_cuaderno(g) or {}).get("codigo_grupo") == "CCA-PRUEBA")
+cu._txt_concl["concl_programacion"].insert("1.0", "Se cumplió.")
+cu._vars_val["val_material"].set("1")
+cu.var_puntaje.set("9")
+cu._guardar_informe()
+pump()
+check("guarda informe y valoración", db.obtener_cuaderno(g)["val_puntaje"] == 9)
+cu.sub.select(3)
+cu._generar()
+pump()
+check("genera el Excel del cuaderno", os.path.exists(salida_xlsx), ultimo())
+
+print("7. Usuario Docente: cambio obligatorio y permisos")
+roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
+db.insertar_usuario("docente", "Temp#2026x", None, "Doc", None, roles["Docente"], uid)
+for w in app.root.winfo_children():
+    if isinstance(w, tk.Frame):
+        w.destroy()
+root.withdraw()
+app.mostrar_login()
+pump()
+lg = toplevels(LoginView)[0]
+lg.ent_user.insert(0, "docente")
+lg.ent_pass.insert(0, "Temp#2026x")
+lg.intentar_login()
+pump()
+cambio = [w for w in lg.winfo_children() if isinstance(w, CambioPasswordObligatorio)]
+check("pide cambio obligatorio de contraseña", len(cambio) == 1)
+c = cambio[0]
+c.ent_nueva.insert(0, "Temp#2026x")
+c.ent_confirma.insert(0, "Temp#2026x")
+c._guardar()
+pump()
+check("rechaza repetir la temporal", "diferente" in (ultimo()[2] or ""))
+c.ent_nueva.delete(0, tk.END)
+c.ent_confirma.delete(0, tk.END)
+c.ent_nueva.insert(0, "Docente#2026")
+c.ent_confirma.insert(0, "Docente#2026")
+c._guardar()
+pump()
+check("entra tras cambiar contraseña", not toplevels(LoginView) and app.usuario_nombre == "Doc")
+app.switch_tab("config")
+pump()
+cfg = app.content_area.winfo_children()[0]
+check("Docente en Configuración solo ve Usuarios (Mi Cuenta)", [o[1] for o in cfg.menu_options] == ["usuarios"],
+      [o[1] for o in cfg.menu_options])
+uv = cfg.work_area.winfo_children()[0]
+check("Docente no ve la lista de usuarios", len(uv.notebook.tabs()) == 1)
+gv = vista_grupos(0)
+gv._abrir_form_grupo()
+pump()
+check("Docente no puede crear grupos", ultimo()[1] == "Acceso denegado", ultimo())
+gv = vista_grupos(3)
+gv.tab_cuaderno._guardar_datos()
+check("Docente no puede editar el cuaderno", ultimo()[1] == "Acceso denegado", ultimo())
+app.switch_tab("asistencia")
+pump()
+av = app.content_area.winfo_children()[0]
+av.notebook.select(1)
+pump()
+av._eliminar_sesion()
+pump()
+check("Docente no puede eliminar sesiones", ultimo()[1] == "Acceso denegado", ultimo())
+
+root.destroy()
+print()
+print("DIÁLOGOS MOSTRADOS:", len(LOG))
+if ERRORES:
+    print("FALLAS:")
+    for e in ERRORES:
+        print(" -", e)
+    sys.exit(1)
+print("RESULTADO: todo OK")

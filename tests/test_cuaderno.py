@@ -1,0 +1,186 @@
+"""Pruebas del Cuaderno Docente: datos, calificaciones y Excel generado."""
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+
+_TMP = tempfile.mkdtemp(prefix="spae_tests_cuaderno_")
+os.environ["XDG_DATA_HOME"] = _TMP
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import database as db  # noqa: E402
+from cuaderno import generador  # noqa: E402
+from cuaderno.xlsx import Libro  # noqa: E402
+
+
+class BaseCuaderno(unittest.TestCase):
+    N_EST = 15     # más filas que la plantilla (13)
+    FECHAS = [f"2026-07-{d:02d}" for d in (7, 9, 14, 16, 21, 23, 28, 30)] + \
+             [f"2026-08-{d:02d}" for d in (4, 6, 11, 13, 18, 20)]  # 14 sesiones (> 12 columnas)
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=_TMP)
+        db.DB_NAME = os.path.join(self.dir, "test.db")
+        db.PBKDF2_ITERACIONES = 1_000
+        db.inicializar_db()
+        self.u = db.crear_usuario_inicial("profe", "Clave#2026x", None, "Rafael", "Meza")
+        db.insertar_centro("CI Nicaragua", "INATEC", self.u, genera_cuaderno=1)
+        db.insertar_centro("Colegio", "Privado", self.u)
+        db.insertar_anio("2026", self.u)
+        db.insertar_asignatura("Backend con Java", "JAVA1", self.u)
+        db.insertar_turno("Nocturno", "18:00", "20:00", self.u)
+        self.g = db.insertar_grupo(1, 1, 1, 1, self.u)
+        self.ests = []
+        for i in range(1, self.N_EST + 1):
+            e = db.insertar_estudiante(f"0010101{i:02d}0000A", f"NOMBRE{i:02d}", f"APELLIDO{i:02d}", "", "", "",
+                                       self.u, sexo="F" if i % 3 == 0 else "M")
+            db.inscribir_estudiante(self.g, e)
+            db.asignar_carnet_centro(e, 1, f"ID{i:04d}")
+            self.ests.append(e)
+        for k, f in enumerate(self.FECHAS):
+            db.registrar_asistencia(self.g, f, "", self.u,
+                                    [(e, "A" if (k + i) % 5 == 0 else "P", "") for i, e in enumerate(self.ests)])
+        # El último estudiante se retira
+        ins = next(r[0] for r in db.obtener_estudiantes_de_grupo(self.g) if r[1] == self.ests[-1])
+        db.desinscribir_estudiante(ins)
+
+        db.guardar_unidad(self.g, 1, "Fundamentos")
+        db.guardar_unidad(self.g, 2, "Backend")
+        (self.u1, _, _), (self.u2, _, _) = db.obtener_unidades(self.g)
+        db.guardar_actividad(self.u1, "A1. Entorno", 15, "2026-07-07", 1, None, None)
+        db.guardar_actividad(self.u2, "A2. Spring", 15, "2026-07-09", 0, "Feriado", "Reposición")
+        self.ev1 = db.guardar_evaluacion(self.u1, "Reto 1", 40)
+        self.ev2 = db.guardar_evaluacion(self.u2, "Proyecto", 60)
+        for e in self.ests[:-1]:
+            db.guardar_calificacion(self.ev1, e, 35)
+            db.guardar_calificacion(self.ev2, e, 50)
+        db.guardar_calificacion(self.ev1, self.ests[-1], 10)
+        datos = db.datos_sugeridos_cuaderno(self.g, self.u)
+        datos.update(codigo_grupo="CCA-TEST", nivel_formacion="Especialización", carga_horaria=30,
+                     fecha_inicio="2026-07-07", fecha_fin="2026-08-20", dias_clase="Martes,Jueves",
+                     val_material=1, val_fungible=0, val_puntaje=9)
+        db.guardar_cuaderno(self.g, datos, self.u)
+
+
+class TestDatosCuaderno(BaseCuaderno):
+    def test_sede_marcada(self):
+        self.assertTrue(db.grupo_genera_cuaderno(self.g))
+        otro = db.insertar_grupo(1, 2, 1, 1, self.u)
+        self.assertFalse(db.grupo_genera_cuaderno(otro))
+
+    def test_sugeridos_reutilizan_cuaderno_previo_de_la_sede(self):
+        db.guardar_cuaderno(self.g, {"sector": "Comercio y Servicio"}, self.u)
+        db.insertar_asignatura("Python", "PY1", self.u)
+        nuevo = db.insertar_grupo(2, 1, 1, 1, self.u)
+        sug = db.datos_sugeridos_cuaderno(nuevo, self.u)
+        self.assertEqual(sug["sector"], "Comercio y Servicio")
+        self.assertEqual(sug["carrera_curso"], "Python")
+        self.assertEqual(sug["docente"], "Rafael Meza")
+
+    def test_guardado_parcial_no_borra_otros_campos(self):
+        db.guardar_cuaderno(self.g, {"concl_programacion": "Bien"}, self.u)
+        c = db.obtener_cuaderno(self.g)
+        self.assertEqual(c["concl_programacion"], "Bien")
+        self.assertEqual(c["codigo_grupo"], "CCA-TEST")
+
+    def test_nota_fuera_de_rango_se_rechaza_y_vacia_se_borra(self):
+        self.assertFalse(db.guardar_calificacion(self.ev1, self.ests[0], 41))
+        self.assertFalse(db.guardar_calificacion(self.ev1, self.ests[0], -1))
+        self.assertTrue(db.guardar_calificacion(self.ev1, self.ests[0], None))
+        self.assertNotIn((self.ev1, self.ests[0]), db.obtener_calificaciones(self.g))
+
+    def test_unidad_duplicada_y_eliminacion_en_cascada(self):
+        self.assertFalse(db.guardar_unidad(self.g, 1, "Repetida"))
+        db.eliminar_unidad(self.u2)
+        self.assertEqual(len(db.obtener_plan(self.g)), 1)
+        self.assertEqual([e[0] for e in db.obtener_evaluaciones(self.g)], [self.ev1])
+        self.assertTrue(all(ev == self.ev1 for ev, _ in db.obtener_calificaciones(self.g)))
+
+    def test_datos_para_el_generador(self):
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual(len(d["estudiantes"]), self.N_EST)
+        self.assertFalse(d["estudiantes"][-1]["activo"])
+        self.assertEqual(d["estudiantes"][0]["carnet"], "ID0001")
+        self.assertEqual(len(d["sesiones"]), len(self.FECHAS))
+        self.assertEqual(d["dias_clase"], ["Martes", "Jueves"])
+        self.assertEqual(d["turno"], "Nocturno")
+
+    def test_resumen_y_revision(self):
+        d = db.obtener_datos_cuaderno(self.g)
+        r = generador.resumen(d)
+        self.assertEqual(r["matricula_inicial"], {"F": 5, "M": 10, "total": 15})
+        self.assertEqual(r["matricula_final"]["total"], 14)
+        self.assertEqual(r["aprobados"]["total"], 14)  # el retirado tiene 10 puntos
+        self.assertAlmostEqual(r["retencion"], 14 / 15)
+        presentes = sum(1 for k in range(len(self.FECHAS)) for i in range(self.N_EST) if (k + i) % 5)
+        self.assertEqual(r["asistencia_real"], presentes)
+        faltan, avisos = generador.revisar(d)
+        self.assertEqual(faltan, [])
+        self.assertTrue(any("Informe Memoria" in a for a in avisos))
+
+    def test_revision_detecta_faltantes(self):
+        db.guardar_cuaderno(self.g, {"codigo_grupo": None, "fecha_fin": "2026-01-01"}, self.u)
+        faltan, _ = generador.revisar(db.obtener_datos_cuaderno(self.g))
+        self.assertTrue(any("Código de grupo" in f for f in faltan))
+        self.assertTrue(any("anterior a la de inicio" in f for f in faltan))
+        with self.assertRaises(ValueError):
+            generador.generar(db.obtener_datos_cuaderno(self.g), os.path.join(self.dir, "x.xlsx"))
+
+
+class TestExcelGenerado(BaseCuaderno):
+    def setUp(self):
+        super().setUp()
+        self.ruta = os.path.join(self.dir, "cuaderno.xlsx")
+        generador.generar(db.obtener_datos_cuaderno(self.g), self.ruta)
+        self.lb = Libro(self.ruta)
+
+    def texto(self, hoja, celda):
+        return self.lb.texto(hoja, celda)
+
+    def formula(self, hoja, celda):
+        import re
+        xml = self.lb.hoja(hoja)._celda_xml(celda) or ""
+        m = re.search(r"<f>(.*?)</f>", xml)
+        return m.group(1) if m else None
+
+    def test_es_un_xlsx_valido_y_sin_datos_de_la_plantilla(self):
+        with zipfile.ZipFile(self.ruta) as z:
+            self.assertIsNone(z.testzip())
+            self.assertNotIn("xl/calcChain.xml", z.namelist())
+            self.assertIn('fullCalcOnLoad="1"', z.read("xl/workbook.xml").decode())
+            self.assertNotIn("absPath", z.read("xl/workbook.xml").decode())
+
+    def test_portada(self):
+        self.assertEqual(self.texto("Portada", "C9"), "CCA-TEST")
+        self.assertEqual(self.texto("Portada", "C13"), "Rafael Meza")
+        self.assertEqual(self.formula("Portada", "F9"), f"Asistencia!H{10 + self.N_EST + 2}")
+
+    def test_asistencia_crece_con_estudiantes_y_sesiones(self):
+        fila_ultimo = 10 + self.N_EST
+        self.assertEqual(self.texto("Asistencia", f"E{fila_ultimo}"), f"NOMBRE{self.N_EST:02d} APELLIDO{self.N_EST:02d}")
+        self.assertEqual(self.texto("Asistencia", f"L{fila_ultimo}"), "Retirado")
+        self.assertEqual(self.texto("Asistencia", "B11"), "ID0001")
+        ultima_col = "AJ"  # W + 13 = 14 sesiones
+        self.assertIn(self.texto("Asistencia", f"{ultima_col}11"), ("✅", "❌"))
+        self.assertIn(f"{ultima_col}11:{ultima_col}{fila_ultimo}",
+                      self.formula("Asistencia", f"{ultima_col}{fila_ultimo + 2}"))
+
+    def test_calificaciones_y_estadisticas(self):
+        self.assertEqual(self.texto("Calificaciones Detalle", "H1"), "Unidad I")
+        self.assertEqual(self.texto("Calificaciones Detalle", "H2"), "Reto 1 (40 Puntos)")
+        self.assertEqual(self.texto("Calificaciones Detalle", "J2"), "Proyecto (60 Puntos)")
+        self.assertEqual(self.formula("Calificaciones Detalle", "L3"), "I3+K3")
+        fila_stats = 14 + self.N_EST + 2 + 2  # título + encabezado
+        self.assertEqual(self.texto("Calif. por Módulo", f"A{fila_stats}"), "Matrícula Inicial")
+        self.assertEqual(self.formula("Informe Memoria", "B14"), f"'Calif. por Módulo'!C{fila_stats}")
+        self.assertEqual(self.formula("Valoración del Curso", "G25"), f"'Calif. por Módulo'!J{fila_stats}")
+
+    def test_valoracion(self):
+        self.assertEqual(self.texto("Valoración del Curso", "J8"), "X")   # Sí
+        self.assertEqual(self.texto("Valoración del Curso", "L9"), "X")   # No
+        self.assertEqual(self.texto("Valoración del Curso", "L13"), "(9)")
+
+
+if __name__ == "__main__":
+    unittest.main()

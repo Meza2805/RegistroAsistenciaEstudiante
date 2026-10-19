@@ -31,7 +31,7 @@ class CentrosView(ttk.Frame):
 
         # --- FORMULARIO IZQUIERDO ---
         self.form_card = tk.Frame(body, bg="white", highlightbackground="#dcdde1", highlightthickness=1)
-        self.form_card.place(relx=0, rely=0, relwidth=0.30, relheight=0.6)
+        self.form_card.place(relx=0, rely=0, relwidth=0.30, relheight=0.7)
 
         self.lbl_titulo_form = tk.Label(self.form_card, text="Datos del Centro", bg="white", 
                                         font=(tema.FUENTE, 12, "bold"), fg="#34495e")
@@ -47,6 +47,12 @@ class CentrosView(ttk.Frame):
         tk.Label(input_group, text="Institución *", bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w")
         self.ent_univ = tk.Entry(input_group, font=(tema.FUENTE, 11), bg="#f1f2f6", relief="flat", highlightthickness=1)
         self.ent_univ.pack(fill="x", pady=(5, 15), ipady=5)
+
+        # Sedes como CI Nicaragua (INATEC) exigen el Cuaderno Docente para cada grupo
+        self.var_cuaderno = tk.BooleanVar(value=False)
+        tk.Checkbutton(input_group, text="Genera Cuaderno Docente (INATEC)", variable=self.var_cuaderno,
+                       bg="white", activebackground="white", font=(tema.FUENTE, 9),
+                       anchor="w").pack(fill="x", pady=(0, 10))
 
         self.btn_save = tk.Button(self.form_card, text="GUARDAR REGISTRO", bg="#27ae60", fg="white", 
                                   font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", 
@@ -112,7 +118,9 @@ class CentrosView(ttk.Frame):
 
     def cargar_datos(self):
         for item in self.tabla.get_children(): self.tabla.delete(item)
+        self._genera_cuaderno = {}
         for fila in database.obtener_todos_centros():
+            self._genera_cuaderno[fila[0]] = bool(fila[8])
             datos_fila = list(fila)
             datos_fila[3] = "ACTIVO" if fila[3] == 1 else "DESACTIVADO"
             if datos_fila[6] is None: datos_fila[6] = "---"
@@ -156,10 +164,10 @@ class CentrosView(ttk.Frame):
 
         try:
             if self.edit_id is None:
-                database.insertar_centro(nom, uni, self.usuario_id)
+                database.insertar_centro(nom, uni, self.usuario_id, self.var_cuaderno.get())
                 messagebox.showinfo("Éxito", "Centro registrado correctamente.")
             else:
-                database.actualizar_centro(self.edit_id, nom, uni, self.usuario_id)
+                database.actualizar_centro(self.edit_id, nom, uni, self.usuario_id, self.var_cuaderno.get())
                 messagebox.showinfo("Éxito", "Registro actualizado correctamente.")
             
             self.limpiar_formulario()
@@ -180,6 +188,7 @@ class CentrosView(ttk.Frame):
         self.ent_nombre.insert(0, valores[1])
         self.ent_univ.delete(0, tk.END)
         self.ent_univ.insert(0, valores[2])
+        self.var_cuaderno.set(self._genera_cuaderno.get(self.edit_id, False))
         self.lbl_titulo_form.config(text="Editando Institución", fg="#f39c12")
         self.btn_save.config(text="ACTUALIZAR DATOS", bg="#f39c12")
         self.btn_cancel.pack(fill="x", padx=30, pady=5)
@@ -199,6 +208,7 @@ class CentrosView(ttk.Frame):
         self.edit_id = None
         self.ent_nombre.delete(0, tk.END)
         self.ent_univ.delete(0, tk.END)
+        self.var_cuaderno.set(False)
         self.lbl_titulo_form.config(text="Datos del Centro", fg="#34495e")
         self.btn_save.config(text="GUARDAR REGISTRO", bg="#27ae60")
         self.btn_cancel.pack_forget()

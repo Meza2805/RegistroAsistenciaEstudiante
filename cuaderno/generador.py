@@ -1,0 +1,505 @@
+"""
+Llena la plantilla oficial del Cuaderno Docente (INATEC) con los datos de un grupo.
+
+Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
+    centro_tecnologico, nivel_formacion, carrera_curso, modulo_formativo, codigo_grupo,
+    turno, docente, lugar_realizacion, sector, aula, horario      -> str
+    carga_horaria, nota_minima                                     -> float
+    fecha_inicio, fecha_fin, fecha_informe, fecha_valoracion       -> date | None
+    dias_clase                                                     -> ["Martes", "Jueves", ...]
+    concl_programacion, concl_asistencia, concl_rendimiento,
+    concl_incidencias, propuestas_mejora                           -> str
+    val_material, val_fungible, val_ambientes, val_condiciones,
+    val_asesoria, val_estructura                                   -> 1 (Sí) | 0 (No) | None
+    val_puntaje                                                    -> 0..10 | None
+    estudiantes: [{"id", "nombre", "cedula", "carnet", "sexo" ('F'|'M'|None), "activo"}]
+    sesiones:    [{"fecha": date, "estados": {id_estudiante: 'P'|'A'|'T'|'E'|'J'}}]
+    unidades:    [{"numero", "nombre",
+                   "actividades":  [{"actividad", "horas", "fecha", "impartida", "incidencias", "estrategia"}],
+                   "evaluaciones": [{"id", "nombre", "puntos"}]}]
+    notas:       {(id_evaluacion, id_estudiante): nota}
+"""
+import os
+
+from cuaderno.xlsx import Libro, col_a_num, num_a_col
+
+PLANTILLA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "plantillas", "cuaderno_docente_inatec.xlsx")
+
+DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+MAX_UNIDADES = 6           # Columnas F..K de "Calif. por Módulo"
+PRESENTE = {"P", "T"}      # Tardía cuenta como asistencia
+AUSENTE = {"A", "E", "J"}  # Excusa y Justificada son inasistencias (justificadas)
+SI, NO = "✅", "❌"
+
+PREGUNTAS_VALORACION = [  # (campo, fila en "Valoración del Curso")
+    ("val_material", 8), ("val_fungible", 9), ("val_ambientes", 10),
+    ("val_condiciones", 11), ("val_asesoria", 12), ("val_estructura", 15)]
+
+
+def romano(n):
+    return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][n] if 0 < n <= 10 else str(n)
+
+
+# ---------------------------------------------------------------------------
+# Cálculos (también los usa la pantalla de revisión)
+# ---------------------------------------------------------------------------
+
+def nota_final(datos, id_est):
+    return sum(datos["notas"].get((ev["id"], id_est)) or 0
+               for u in datos["unidades"] for ev in u["evaluaciones"])
+
+
+def resumen(datos):
+    ests = datos["estudiantes"]
+
+    def por_sexo(lista):
+        return {"F": sum(1 for e in lista if e["sexo"] == "F"),
+                "M": sum(1 for e in lista if e["sexo"] == "M"),
+                "total": len(lista)}
+
+    ids_eval = [ev["id"] for u in datos["unidades"] for ev in u["evaluaciones"]]
+    evaluados = [e for e in ests if any((i, e["id"]) in datos["notas"] for i in ids_eval)]
+    aprobados = [e for e in evaluados if nota_final(datos, e["id"]) >= (datos.get("nota_minima") or 0)]
+    finales = [e for e in ests if e["activo"]]
+
+    real = esperada = 0
+    for s in datos["sesiones"]:
+        for e in ests:
+            estado = s["estados"].get(e["id"])
+            if estado in PRESENTE:
+                real += 1
+                esperada += 1
+            elif estado in AUSENTE:
+                esperada += 1
+
+    actividades = [a for u in datos["unidades"] for a in u["actividades"]]
+    unidades_impartidas = sum(1 for u in datos["unidades"]
+                              if u["actividades"] and all(a.get("impartida") == 1 for a in u["actividades"]))
+    return {
+        "matricula_inicial": por_sexo(ests),
+        "matricula_final": por_sexo(finales),
+        "evaluados": por_sexo(evaluados),
+        "aprobados": por_sexo(aprobados),
+        "asistencia_esperada": esperada,
+        "asistencia_real": real,
+        "asistencia": real / esperada if esperada else None,
+        "retencion": len(finales) / len(ests) if ests else None,
+        "rendimiento": len(aprobados) / len(evaluados) if evaluados else None,
+        "horas_plan": sum(a.get("horas") or 0 for a in actividades),
+        "horas_impartidas": sum(a.get("horas") or 0 for a in actividades if a.get("impartida") == 1),
+        "unidades_programadas": len(datos["unidades"]),
+        "unidades_impartidas": unidades_impartidas,
+        "puntos_totales": sum(ev["puntos"] for u in datos["unidades"] for ev in u["evaluaciones"]),
+    }
+
+
+def revisar(datos):
+    """Devuelve (faltantes, advertencias). Con faltantes no se puede generar el cuaderno."""
+    faltan, avisos = [], []
+    obligatorios = [("centro_tecnologico", "Centro tecnológico"), ("nivel_formacion", "Nivel / modo de formación"),
+                    ("carrera_curso", "Carrera técnica / curso"), ("modulo_formativo", "Módulo formativo"),
+                    ("codigo_grupo", "Código de grupo"), ("carga_horaria", "Carga horaria"),
+                    ("fecha_inicio", "Fecha de inicio"), ("fecha_fin", "Fecha de finalización"),
+                    ("docente", "Docente / facilitador")]
+    for campo, nombre in obligatorios:
+        if not datos.get(campo):
+            faltan.append(f"Datos generales: falta «{nombre}».")
+    if not datos["estudiantes"]:
+        faltan.append("El grupo no tiene estudiantes inscritos.")
+    if not datos["unidades"]:
+        faltan.append("Plan: no hay unidades didácticas registradas.")
+    con_eval = [u for u in datos["unidades"] if u["evaluaciones"]]
+    if len(con_eval) > MAX_UNIDADES:
+        faltan.append(f"El formato admite como máximo {MAX_UNIDADES} unidades con evaluaciones.")
+
+    r = resumen(datos)
+    for e in datos["estudiantes"]:
+        if e["sexo"] not in ("F", "M"):
+            avisos.append(f"{e['nombre']}: falta el sexo (necesario para las estadísticas).")
+        if not e.get("carnet"):
+            avisos.append(f"{e['nombre']}: falta el N° único de persona (carnet en esta sede).")
+    ini, fin = datos.get("fecha_inicio"), datos.get("fecha_fin")
+    if ini and fin:
+        if fin < ini:
+            faltan.append("La fecha de finalización es anterior a la de inicio.")
+        fuera = [s["fecha"] for s in datos["sesiones"] if not ini <= s["fecha"] <= fin]
+        if fuera:
+            avisos.append(f"{len(fuera)} sesión(es) de asistencia fuera del período del curso.")
+        for u in datos["unidades"]:
+            for a in u["actividades"]:
+                if a.get("fecha") and not ini <= a["fecha"] <= fin:
+                    avisos.append(f"Plan: «{a['actividad']}» tiene fecha fuera del período del curso.")
+    if not datos["sesiones"]:
+        avisos.append("No hay sesiones de asistencia registradas.")
+    if datos.get("carga_horaria") and r["horas_plan"] and abs(r["horas_plan"] - datos["carga_horaria"]) > 0.01:
+        avisos.append(f"Plan: las actividades suman {r['horas_plan']:g} h, pero la carga horaria es "
+                      f"{datos['carga_horaria']:g} h.")
+    pendientes = sum(1 for u in datos["unidades"] for a in u["actividades"] if a.get("impartida") is None)
+    if pendientes:
+        avisos.append(f"Plan: {pendientes} actividad(es) sin indicar si se impartieron.")
+    if con_eval and abs(r["puntos_totales"] - 100) > 0.01:
+        avisos.append(f"Calificaciones: las evaluaciones suman {r['puntos_totales']:g} puntos (se esperan 100).")
+    sin_nota = sum(1 for u in datos["unidades"] for ev in u["evaluaciones"]
+                   for e in datos["estudiantes"] if e["activo"] and (ev["id"], e["id"]) not in datos["notas"])
+    if sin_nota:
+        avisos.append(f"Calificaciones: faltan {sin_nota} nota(s) de estudiantes activos.")
+    for campo, nombre in [("concl_programacion", "Conclusiones sobre la programación"),
+                          ("concl_asistencia", "Conclusiones sobre asistencia y retención"),
+                          ("concl_rendimiento", "Conclusiones sobre el rendimiento"),
+                          ("concl_incidencias", "Conclusiones e incidencias generales"),
+                          ("propuestas_mejora", "Propuestas de mejora")]:
+        if not (datos.get(campo) or "").strip():
+            avisos.append(f"Informe Memoria: falta «{nombre}».")
+    if any(datos.get(c) is None for c, _ in PREGUNTAS_VALORACION) or datos.get("val_puntaje") is None:
+        avisos.append("Valoración del Curso: hay preguntas sin responder.")
+    return faltan, avisos
+
+
+# ---------------------------------------------------------------------------
+# Generación
+# ---------------------------------------------------------------------------
+
+def generar(datos, ruta_salida, plantilla=PLANTILLA):
+    faltan, _ = revisar(datos)
+    if faltan:
+        raise ValueError("Faltan datos obligatorios:\n- " + "\n- ".join(faltan))
+    lb = Libro(plantilla)
+    r = resumen(datos)
+    _portada(lb, datos)
+    asis = _asistencia(lb, datos)
+    lb.hoja("Portada").set("F9", None, formula=f"Asistencia!H{asis['fila_matricula']}")
+    _plan_calendario(lb, datos)
+    detalle = _calificaciones_detalle(lb, datos)
+    modulo = _calif_por_modulo(lb, datos, detalle, r)
+    _informe_memoria(lb, datos, r, asis, modulo)
+    _valoracion(lb, datos, r, modulo)
+    lb.propiedades(lastModifiedBy="SPAE")
+    lb.guardar(ruta_salida)
+    return ruta_salida
+
+
+def _portada(lb, d):
+    h = lb.hoja("Portada")
+    for celda, campo in [("C5", "centro_tecnologico"), ("C6", "nivel_formacion"), ("C7", "carrera_curso"),
+                         ("C8", "modulo_formativo"), ("C9", "codigo_grupo"), ("C10", "turno"),
+                         ("F10", "carga_horaria"), ("C11", "fecha_inicio"), ("F11", "fecha_fin"),
+                         ("C12", "lugar_realizacion"), ("C13", "docente")]:
+        h.set(celda, d.get(campo))
+
+
+def _asistencia(lb, d):
+    h = lb.hoja("Asistencia")
+    for celda, campo in [("C5", "sector"), ("Y5", "aula"), ("Y6", "horario"), ("Y7", "turno"), ("C8", "docente")]:
+        h.set(celda, d.get(campo))
+
+    textos = {c: lb.texto("Asistencia", c) for c in ("A10", "B10", "E10", "J10", "L10", "A25", "L25", "L26",
+                                                      "L27", "L30")}
+    est10, at10 = h.estilos_fila(10), h.attrs_fila(10)
+    est11, at11 = h.estilos_fila(11), h.attrs_fila(11)
+    pie = {f: (h.estilos_fila(f), h.attrs_fila(f)) for f in range(24, 31)}
+    h.borrar_filas_desde(10)
+
+    sesiones = d["sesiones"]
+    c0 = col_a_num("W")
+    ultima_col = num_a_col(c0 + max(len(sesiones), 1) - 1)
+    fijas = lambda est: {c: s for c, s in est.items() if c < c0}
+
+    # Encabezado
+    h.fila(10, at10, fijas(est10))
+    for celda in ("A10", "B10", "E10", "J10", "L10"):
+        h.set(celda, textos[celda])
+    for rango in ("B10:D10", "E10:I10", "J10:K10", "L10:M10"):
+        h.combinar(rango)
+    for j, s in enumerate(sesiones):
+        h.set(f"{num_a_col(c0 + j)}10", s["fecha"], estilo=est10.get(c0))
+
+    # Estudiantes
+    n = len(d["estudiantes"])
+    ultima = 10 + n
+    for i, e in enumerate(d["estudiantes"]):
+        f = 11 + i
+        h.fila(f, at11, fijas(est11))
+        h.set(f"A{f}", i + 1)
+        h.set(f"B{f}", e.get("carnet") or "")
+        h.set(f"E{f}", e["nombre"])
+        h.set(f"J{f}", e.get("cedula") or "")
+        h.set(f"L{f}", "Activo" if e["activo"] else "Retirado")
+        for rango in ("B{0}:D{0}", "E{0}:I{0}", "J{0}:K{0}", "L{0}:M{0}"):
+            h.combinar(rango.format(f))
+        for j, s in enumerate(sesiones):
+            estado = s["estados"].get(e["id"])
+            marca = SI if estado in PRESENTE else NO if estado in AUSENTE else None
+            h.set(f"{num_a_col(c0 + j)}{f}", marca, estilo=est11.get(c0))
+
+    # Pie: matrícula, presentes, ausentes, promedio y promedio general
+    def fila_pie(f_plantilla, f):
+        est, at = pie[f_plantilla]
+        h.fila(f, at, fijas(est))
+        return est.get(c0)
+
+    h.fila(ultima + 1, pie[24][1])
+    fp = ultima + 2   # Presentes
+    fa = fp + 1       # Ausentes
+    fprom = fp + 2    # Promedio por sesión
+    fgen = fp + 5     # Promedio general
+    est_p = fila_pie(25, fp)
+    h.set(f"A{fp}", textos["A25"])
+    h.combinar(f"A{fp}:F{fp}")
+    h.set(f"H{fp}", None, formula=f"COUNT(A11:A{max(ultima, 11)})")
+    est_a = fila_pie(26, fa)
+    est_pr = fila_pie(27, fprom)
+    h.fila(fprom + 1, pie[28][1])
+    h.fila(fprom + 2, pie[29][1])
+    est_g = fila_pie(30, fgen)
+    for f, texto in ((fp, "L25"), (fa, "L26"), (fprom, "L27"), (fgen, "L30")):
+        h.set(f"L{f}", textos[texto])
+        h.combinar(f"L{f}:M{f}")
+    rango_marcas = f"11:{{c}}{max(ultima, 11)}"
+    for j in range(len(sesiones)):
+        c = num_a_col(c0 + j)
+        h.set(f"{c}{fp}", None, estilo=est_p, formula=f'COUNTIF({c}{rango_marcas.format(c=c)},"{SI}")')
+        h.set(f"{c}{fa}", None, estilo=est_a, formula=f'COUNTIF({c}{rango_marcas.format(c=c)},"{NO}")')
+        h.set(f"{c}{fprom}", None, estilo=est_pr,
+              formula=f'IF(({c}{fp}+{c}{fa})=0,"",{c}{fp}/({c}{fp}+{c}{fa}))')
+    presentes = f"SUM(W{fp}:{ultima_col}{fp})"
+    ausentes = f"SUM(W{fa}:{ultima_col}{fa})"
+    h.set(f"W{fgen}", None, estilo=est_g,
+          formula=f'IF(({presentes}+{ausentes})=0,"",{presentes}/({presentes}+{ausentes}))')
+
+    # Columnas extra si hay más de 12 sesiones, y rangos de formato/validación
+    extra = len(sesiones) - 12
+    if extra > 0:
+        h.reemplazar('<col min="35" max="16384" width="8.88671875" style="31"/>',
+                     f'<col min="35" max="{34 + extra}" width="24" style="51" customWidth="1"/>'
+                     f'<col min="{35 + extra}" max="16384" width="8.88671875" style="31"/>', en="cabeza")
+    h.reemplazar('sqref="W11:AH23"', f'sqref="W11:{ultima_col}{max(ultima, 11)}"')
+    lb.nombre_definido("_xlnm.Print_Area", "Asistencia", f"Asistencia!$A$1:${ultima_col}${fgen}")
+    return {"fila_matricula": fp, "promedio_general": f"W{fgen}"}
+
+
+def _plan_calendario(lb, d):
+    h = lb.hoja("Plan Calendario")
+    h.limpiar_rango("D10:J10")
+    for i, dia in enumerate(DIAS):
+        if dia in (d.get("dias_clase") or []):
+            h.set(f"{num_a_col(4 + i)}10", d.get("horario"))
+
+    est15, est16, at16 = h.estilos_fila(15), h.estilos_fila(16), h.attrs_fila(16)
+    firma = {f: (h.estilos_fila(f), h.attrs_fila(f)) for f in (37, 38)}
+    etiqueta_doc, etiqueta_resp = lb.texto("Plan Calendario", "B38"), lb.texto("Plan Calendario", "G38")
+    h.borrar_filas_desde(15)
+
+    f = 15
+    for u in d["unidades"]:
+        actividades = u["actividades"] or [{}]
+        inicio = f
+        for a in actividades:
+            h.fila(f, at16, est15 if f == 15 else est16)
+            h.set(f"B{f}", a.get("actividad"))
+            h.set(f"C{f}", a.get("horas"))
+            h.set(f"D{f}", a.get("fecha"))
+            h.set(f"E{f}", "x" if a.get("impartida") == 1 else None)
+            h.set(f"F{f}", "x" if a.get("impartida") == 0 else None)
+            h.set(f"G{f}", a.get("incidencias"), estilo=est16.get(7))
+            h.set(f"J{f}", a.get("estrategia"), estilo=est16.get(10))
+            h.combinar(f"G{f}:I{f}")
+            h.combinar(f"J{f}:L{f}")
+            f += 1
+        h.set(f"A{inicio}", f"Unidad {romano(u['numero'])}: {u['nombre']}", estilo=est15.get(1))
+        h.combinar(f"A{inicio}:A{f - 1}")
+
+    s = f + 9  # Mismo espacio para firmas que la plantilla
+    for k, fila in enumerate((37, 38)):
+        est, at = firma[fila]
+        h.fila(s + k, at, est)
+    h.set(f"B{s}", d.get("docente"))
+    h.set(f"B{s + 1}", etiqueta_doc)
+    h.set(f"G{s + 1}", etiqueta_resp)
+    for c1, c2 in (("B", "E"), ("G", "K")):
+        h.combinar(f"{c1}{s}:{c2}{s}")
+        h.combinar(f"{c1}{s + 1}:{c2}{s + 1}")
+    lb.nombre_definido("_xlnm.Print_Area", "Plan Calendario", f"'Plan Calendario'!$A$1:$L${s + 1}")
+
+
+def _calificaciones_detalle(lb, d):
+    """Hoja completa regenerada: una columna por evaluación, total por unidad y nota final."""
+    h = lb.hoja("Calificaciones Detalle")
+    textos = {c: lb.texto("Calificaciones Detalle", c) for c in ("A2", "B1", "B2")}
+    e1, e2, e3, e12 = (h.estilos_fila(f) for f in (1, 2, 3, 12))
+    a1, a2, a3 = (h.attrs_fila(f) for f in (1, 2, 3))
+    h.borrar_filas_desde(1)
+
+    h.fila(1, a1, {c: e1[c] for c in range(1, 8)})
+    h.fila(2, a2, {c: e2[c] for c in range(1, 8)})
+    h.set("A2", textos["A2"])
+    h.set("B1", textos["B1"])
+    h.set("B2", textos["B2"])
+    h.combinar("B1:G1")
+    h.combinar("B2:G2")
+
+    unidades = [u for u in d["unidades"] if u["evaluaciones"]]
+    col = 8
+    columnas = []  # (unidad, [cols de evaluaciones], col_total)
+    for k, u in enumerate(unidades):
+        cols = list(range(col, col + len(u["evaluaciones"])))
+        total = col + len(u["evaluaciones"])
+        h.set(f"{num_a_col(col)}1", f"Unidad {romano(u['numero'])}", estilo=e1[8])
+        for c in range(col + 1, total + 1):
+            h.set(f"{num_a_col(c)}1", None, estilo=e1[8])
+        h.combinar(f"{num_a_col(col)}1:{num_a_col(total)}1")
+        for ev, c in zip(u["evaluaciones"], cols):
+            h.set(f"{num_a_col(c)}2", f"{ev['nombre']} ({ev['puntos']:g} Puntos)", estilo=e2[8])
+        puntos = sum(ev["puntos"] for ev in u["evaluaciones"])
+        h.set(f"{num_a_col(total)}2", f"Total Unidad {romano(u['numero'])} ({puntos:g} pts)", estilo=e2[11])
+        columnas.append((u, cols, total))
+        col = total + 1
+    col_final = col
+    h.set(f"{num_a_col(col_final)}1", None, estilo=e1.get(22))
+    h.set(f"{num_a_col(col_final)}2", "Nota Final", estilo=e2.get(22))
+
+    filas = {}
+    for i, e in enumerate(d["estudiantes"]):
+        f = 3 + i
+        est = e3 if e["activo"] else e12  # La plantilla resalta a los retirados
+        h.fila(f, a3, {c: est[c] for c in range(1, 8) if c in est})
+        h.set(f"A{f}", i + 1)
+        h.set(f"B{f}", e["nombre"])
+        h.combinar(f"B{f}:G{f}")
+        totales = []
+        for k, (u, cols, total) in enumerate(columnas):
+            est_eval = est[8] if k == 0 else est[12]
+            for ev, c in zip(u["evaluaciones"], cols):
+                h.set(f"{num_a_col(c)}{f}", d["notas"].get((ev["id"], e["id"])), estilo=est_eval)
+            ct = num_a_col(total)
+            h.set(f"{ct}{f}", None, estilo=est[11], formula=f"SUM({num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f})")
+            totales.append(f"{ct}{f}")
+        h.set(f"{num_a_col(col_final)}{f}", None, estilo=est[22],
+              formula="+".join(totales) if totales else "0")
+        filas[e["id"]] = f
+
+    if col_final > 22:
+        h.reemplazar('<col min="8" max="22"', f'<col min="8" max="{col_final}"', en="cabeza")
+    return {"filas": filas, "totales": {u["numero"]: num_a_col(t) for u, _, t in columnas}}
+
+
+def _calif_por_modulo(lb, d, detalle, r):
+    h = lb.hoja("Calif. por Módulo")
+    hoja_det = "'Calificaciones Detalle'"
+    unidades = [u for u in d["unidades"] if u["evaluaciones"]]
+
+    h.limpiar_rango("F11:K11")
+    h.limpiar_rango("F13:K13")
+    for k, u in enumerate(unidades):
+        c = num_a_col(6 + k)
+        h.set(f"{c}11", romano(u["numero"]))
+        h.set(f"{c}13", sum(ev["puntos"] for ev in u["evaluaciones"]) / 100)
+
+    est15, at15 = h.estilos_fila(15), h.attrs_fila(15)
+    plantilla_est = {f: (h.estilos_fila(f), h.attrs_fila(f)) for f in range(29, 39)}
+    textos = {c: lb.texto("Calif. por Módulo", c) for c in
+              ("A30", "A31", "C31", "D31", "E31", "F31", "H31", "I31", "J31", "L31", "A32", "F32", "K32",
+               "A33", "F33", "K33", "A38", "H38")}
+    h.borrar_filas_desde(15)
+
+    for i, e in enumerate(d["estudiantes"]):
+        f = 15 + i
+        h.fila(f, at15, est15)
+        h.set(f"A{f}", i + 1)
+        h.set(f"B{f}", e["nombre"])
+        h.combinar(f"B{f}:E{f}")
+        fila_det = detalle["filas"][e["id"]]
+        for k, u in enumerate(unidades):
+            h.set(f"{num_a_col(6 + k)}{f}", None,
+                  formula=f"{hoja_det}!{detalle['totales'][u['numero']]}{fila_det}")
+        h.set(f"L{f}", None, formula=f"SUM(F{f}:K{f})")
+    ultima = 14 + len(d["estudiantes"])
+
+    def copiar(f_plantilla, f):
+        est, at = plantilla_est[f_plantilla]
+        h.fila(f, at, est)
+
+    base = ultima + 2 - 30  # desplazamiento respecto de la plantilla (fila 30 = título)
+    for fp in range(29, 39):
+        copiar(fp, fp + base)
+    t, enc, f1, f2 = 30 + base, 31 + base, 32 + base, 33 + base
+    h.set(f"A{t}", textos["A30"])
+    h.combinar(f"A{t}:L{t}")
+    for c in ("A", "C", "D", "E", "F", "H", "I", "J", "L"):
+        h.set(f"{c}{enc}", textos[f"{c}31"])
+    for fila, plantilla_fila, ini, fin, indicador in ((f1, 32, "matricula_inicial", "matricula_final", "retencion"),
+                                                      (f2, 33, "evaluados", "aprobados", "rendimiento")):
+        h.set(f"A{fila}", textos[f"A{plantilla_fila}"])
+        h.set(f"F{fila}", textos[f"F{plantilla_fila}"])
+        h.set(f"K{fila}", textos[f"K{plantilla_fila}"])
+        h.set(f"C{fila}", r[ini]["F"])
+        h.set(f"D{fila}", r[ini]["M"])
+        h.set(f"E{fila}", None, formula=f"C{fila}+D{fila}")
+        h.set(f"H{fila}", r[fin]["F"])
+        h.set(f"I{fila}", r[fin]["M"])
+        h.set(f"J{fila}", None, formula=f"H{fila}+I{fila}")
+        h.set(f"L{fila}", None, formula=f'IF(E{fila}=0,"",J{fila}/E{fila})')
+    for fila in (enc, f1, f2):
+        h.combinar(f"A{fila}:B{fila}")
+        h.combinar(f"F{fila}:G{fila}")
+
+    s = 37 + base
+    h.set(f"A{s}", None, formula="Portada!C13")
+    h.set(f"A{s + 1}", textos["A38"])
+    h.set(f"H{s + 1}", textos["H38"])
+    for fila in (s, s + 1):
+        h.combinar(f"A{fila}:F{fila}")
+        h.combinar(f"H{fila}:L{fila}")
+    return {"retencion": f"L{f1}", "rendimiento": f"L{f2}", "fila_matricula": f1, "fila_rendimiento": f2}
+
+
+def _informe_memoria(lb, d, r, asis, modulo):
+    h = lb.hoja("Informe Memoria")
+    cm = "'Calif. por Módulo'"
+    fm = modulo["fila_matricula"]
+    for celda, col in (("B14", "C"), ("C14", "D"), ("D14", "E")):
+        h.set(celda, None, formula=f"{cm}!{col}{fm}")
+    for celda, col in (("B15", "H"), ("C15", "I"), ("D15", "J")):
+        h.set(celda, None, formula=f"{cm}!{col}{fm}")
+    h.set("E10", d.get("fecha_informe"))
+    h.set("C19", d.get("concl_programacion"))
+    h.set("A21", r["unidades_impartidas"] / r["unidades_programadas"] if r["unidades_programadas"] else None)
+    h.set("B21", r["horas_impartidas"] / d["carga_horaria"] if d.get("carga_horaria") else None)
+    h.set("C23", d.get("concl_asistencia"))
+    h.set("A25", None, formula=f"Asistencia!{asis['promedio_general']}")
+    h.set("B25", None, formula=f"{cm}!{modulo['retencion']}")
+    h.set("B27", d.get("concl_rendimiento"))
+    h.set("A28", None, formula=f"{cm}!{modulo['rendimiento']}")
+    h.set("A30", d.get("concl_incidencias"))
+    h.set("A32", d.get("propuestas_mejora"))
+    h.set("B34", None, formula="Portada!C13")
+
+
+def _valoracion(lb, d, r, modulo):
+    h = lb.hoja("Valoración del Curso")
+    cm = "'Calif. por Módulo'"
+    h.set("A4", f"Estimado Facilitador: {d.get('docente') or ''}")
+    for campo, fila in PREGUNTAS_VALORACION:
+        h.set(f"J{fila}", "X" if d.get(campo) == 1 else None)
+        h.set(f"L{fila}", "X" if d.get(campo) == 0 else None)
+    if d.get("val_puntaje") is not None:
+        c = num_a_col(3 + int(d["val_puntaje"]))  # C13 = 0 ... M13 = 10
+        h.set(f"{c}13", f"({int(d['val_puntaje'])})")
+    h.set("B17", r["unidades_programadas"])
+    h.set("G17", r["unidades_impartidas"])
+    h.set("J17", None, formula='IF(B17=0,"",G17/B17)')
+    h.set("B19", d.get("carga_horaria"))
+    h.set("G19", r["horas_impartidas"])
+    h.set("J19", None, formula='IF(B19=0,"",G19/B19)')
+    h.set("B21", r["asistencia_esperada"])
+    h.set("G21", r["asistencia_real"])
+    h.set("J21", None, formula='IF(B21=0,"",G21/B21)')
+    fm, fr = modulo["fila_matricula"], modulo["fila_rendimiento"]
+    h.set("B23", None, formula=f"{cm}!E{fr}")
+    h.set("G23", None, formula=f"{cm}!J{fr}")
+    h.set("J23", None, formula=f"{cm}!L{fr}")
+    h.set("B25", None, formula=f"{cm}!E{fm}")
+    h.set("G25", None, formula=f"{cm}!J{fm}")
+    h.set("J25", None, formula=f"{cm}!L{fm}")
+    h.set("B32", None, formula="Portada!C13")
+    h.set("L32", d.get("fecha_valoracion"))

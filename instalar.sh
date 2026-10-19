@@ -26,7 +26,7 @@ fi
 rm -rf "$DESTINO"
 mkdir -p "$DESTINO"
 cp "$ORIGEN/main.py" "$ORIGEN/database.py" "$DESTINO/"
-cp -r "$ORIGEN/views" "$ORIGEN/assets" "$DESTINO/"
+cp -r "$ORIGEN/views" "$ORIGEN/assets" "$ORIGEN/cuaderno" "$ORIGEN/plantillas" "$DESTINO/"
 find "$DESTINO" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
 # 3. Comando "spae" en la terminal

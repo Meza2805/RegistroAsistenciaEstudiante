@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import database
 from views.permisos import verificar_permiso
 from views import tema
+from views.cuaderno_view import CalificacionesTab, CuadernoTab
 
 
 # =============================================================================
@@ -46,6 +47,12 @@ class GruposView(tk.Frame):
 
         self._build_tab_grupos()
         self._build_tab_inscripciones()
+
+        # Tab 3 — Calificaciones y Tab 4 — Cuaderno Docente (INATEC)
+        self.tab_calificaciones = CalificacionesTab(self.notebook, self.usuario_id)
+        self.notebook.add(self.tab_calificaciones, text="  📝  Calificaciones  ")
+        self.tab_cuaderno = CuadernoTab(self.notebook, self.usuario_id)
+        self.notebook.add(self.tab_cuaderno, text="  📘  Cuaderno Docente  ")
 
         # Al cambiar de pestaña, refrescar inscripciones con grupo seleccionado
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_change)
@@ -382,6 +389,15 @@ class GruposView(tk.Frame):
         tab = self.notebook.index(self.notebook.select())
         if tab == 1:
             self._refrescar_combo_grupos()
+        elif tab == 2:
+            self.tab_calificaciones.refrescar()
+        elif tab == 3:
+            self.tab_cuaderno.refrescar()
+
+    def abrir_cuaderno(self, id_grupo):
+        """Muestra la pestaña del Cuaderno Docente con el grupo indicado."""
+        self.notebook.select(3)
+        self.tab_cuaderno.refrescar(seleccionar=id_grupo)
 
 
 # =============================================================================
@@ -534,7 +550,15 @@ class FormGrupo(tk.Toplevel):
             messagebox.showinfo("Éxito", "Grupo guardado correctamente.", parent=self)
             if self.callback:
                 self.callback()
+            id_grupo = self.id_grupo if self.editando else ok
             self.destroy()
+            # Sedes como CI Nicaragua exigen el Cuaderno Docente: se ofrece completarlo
+            if not self.editando and database.grupo_genera_cuaderno(id_grupo) and \
+                    hasattr(self.master, "abrir_cuaderno") and messagebox.askyesno(
+                        "Cuaderno Docente",
+                        "Este grupo pertenece a una sede que requiere el Cuaderno Docente (INATEC).\n\n"
+                        "¿Desea completar ahora los datos necesarios para generarlo?"):
+                self.master.abrir_cuaderno(id_grupo)
         else:
             messagebox.showerror("Error",
                                  "No se pudo guardar. Verifique que no haya duplicados.",
