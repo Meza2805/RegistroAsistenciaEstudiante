@@ -14,3 +14,10 @@ venv/
 # IDEs
 .vscode/
 .idea/
+
+# Hojas de cálculo (pueden contener datos personales de estudiantes)
+*.xlsx
+*.xls
+*.ods
+*.csv
+~$*
