@@ -804,7 +804,9 @@ class CuadernoTab(_BaseGrupoTab):
             return
         carpeta = next((c for c in (os.path.expanduser("~/Documentos"), os.path.expanduser("~/Documents"))
                         if os.path.isdir(c)), os.path.expanduser("~"))
-        nombre = f"Cuaderno Docente {datos.get('codigo_grupo') or ''}".strip().replace("/", "-") + ".xlsx"
+        # Sin caracteres que Windows no admite en nombres de archivo
+        codigo = "".join("-" if c in '\\/:*?"<>|' else c for c in (datos.get("codigo_grupo") or ""))
+        nombre = f"Cuaderno Docente {codigo}".strip() + ".xlsx"
         ruta = filedialog.asksaveasfilename(title="Guardar Cuaderno Docente", initialdir=carpeta,
                                             initialfile=nombre, defaultextension=".xlsx",
                                             filetypes=[("Libro de Excel", "*.xlsx")])

@@ -31,18 +31,70 @@ Este proyecto utiliza un stack tecnológico enfocado en la portabilidad y el ren
 
 ---
 
-## 🐧 Instalación en Linux Mint / Ubuntu
+## 💾 Instalación
 
-```bash
-git clone <url-del-repositorio> && cd RegistroAsistenciaEstudiante
-./instalar.sh
-```
+SPAE se instala **solo para su usuario** (no requiere permisos de administrador, salvo para instalar Tkinter en Linux). Los datos se guardan fuera de la carpeta del programa, así que **reinstalar o actualizar no borra la información**.
 
-En el primer arranque el sistema pide crear la cuenta de administrador.
+En el **primer arranque** el sistema pide crear la cuenta de administrador.
 
-El instalador agrega `python3-tk` si falta (pide contraseña de `sudo`), copia la app a `~/.local/share/spae/app`, crea el comando `spae` y un acceso directo en el menú. La base de datos se guarda en `~/.local/share/spae/asistencia_escolar.db` y se conserva al reinstalar o actualizar.
+### Requisitos
 
-Para desinstalar: `./desinstalar.sh` (añada `--purgar` para borrar también la base de datos).
+| | Linux (Mint / Ubuntu / Debian) | Windows 10 / 11 |
+|---|---|---|
+| Python | 3.10 o superior (ya viene instalado) | 3.10 o superior desde [python.org](https://www.python.org/downloads/) |
+| Tkinter | Paquete `python3-tk` (el instalador lo agrega) | Incluido en el instalador de Python |
+| Otras dependencias | Ninguna | Ninguna |
+
+### 🐧 Linux Mint / Ubuntu / Debian
+
+1. Descargue el proyecto, con git:
+   ```bash
+   git clone https://github.com/Meza2805/RegistroAsistenciaEstudiante.git
+   cd RegistroAsistenciaEstudiante
+   ```
+   o con **Code → Download ZIP** en GitHub, descomprima y abra una terminal dentro de la carpeta.
+2. Ejecute el instalador (pedirá su contraseña si falta `python3-tk`):
+   ```bash
+   ./instalar.sh
+   ```
+3. Abra **SPAE - Asistencia Estudiantil** desde el menú de aplicaciones, o escriba `spae` en la terminal.
+
+### 🪟 Windows 10 / 11
+
+1. Instale Python desde [python.org/downloads](https://www.python.org/downloads/). En el instalador marque
+   **«Add python.exe to PATH»** y deje marcada la opción **«tcl/tk and IDLE»** (viene así por defecto).
+   También puede usar una terminal: `winget install Python.Python.3.12`
+2. Descargue el proyecto en GitHub con **Code → Download ZIP** y descomprímalo
+   (o use `git clone https://github.com/Meza2805/RegistroAsistenciaEstudiante.git`).
+3. Haga **doble clic en `instalar.bat`**.
+   Si Windows muestra «Windows protegió su PC», pulse **Más información → Ejecutar de todas formas**.
+4. Abra **SPAE** desde el menú Inicio o el acceso directo del escritorio.
+
+### 🔄 Actualizar a una nueva versión
+
+Descargue la versión nueva (`git pull` o un ZIP nuevo) y vuelva a ejecutar el instalador
+(`./instalar.sh` en Linux, `instalar.bat` en Windows). Sus datos se conservan.
+
+### 🗑️ Desinstalar
+
+| | Linux | Windows |
+|---|---|---|
+| Quitar el programa (conserva los datos) | `./desinstalar.sh` | doble clic en `desinstalar.bat` |
+| Quitar el programa **y borrar los datos** | `./desinstalar.sh --purgar` | `desinstalar.bat -Purgar` |
+
+### 📂 Dónde se guardan los datos
+
+| | Programa | Base de datos |
+|---|---|---|
+| Linux | `~/.local/share/spae/app` | `~/.local/share/spae/asistencia_escolar.db` |
+| Windows | `%LOCALAPPDATA%\SPAE\app` | `%APPDATA%\spae\asistencia_escolar.db` |
+
+> 💡 **Respaldo:** para no perder información, copie periódicamente el archivo `asistencia_escolar.db`
+> (con SPAE cerrado) a una memoria USB o a la nube. Para restaurarlo, vuelva a copiarlo en la misma ruta.
+
+### ▶️ Ejecutar sin instalar (desarrollo)
+
+Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Windows.
 
 ---
 
@@ -75,8 +127,8 @@ El sistema se basa en un modelo relacional optimizado para la escalabilidad. A c
 RegistroAsistenciaEstudiante/
 ├── main.py                  # Punto de entrada de la aplicación
 ├── database.py              # Motor de datos, seguridad y lógica SQL
-├── instalar.sh              # Instalador para Linux Mint / Ubuntu
-├── desinstalar.sh
+├── instalar.sh / .bat / .ps1   # Instaladores (Linux / Windows)
+├── desinstalar.sh / .bat / .ps1
 ├── assets/                  # Recursos visuales (logo, ícono, diagrama)
 ├── cuaderno/                # Motor .xlsx y generador del Cuaderno Docente INATEC
 ├── plantillas/              # Plantilla oficial del Cuaderno Docente (sin datos)
