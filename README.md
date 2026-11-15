@@ -1,7 +1,7 @@
 # 🏛️ SPAE - Sistema Profesional de Asistencia Estudiantil
 
 <p align="center">
-  <img src="assets/logo.png" alt="Shekinah Services Logo" width="200"/>
+  <img src="assets/logo.png" alt="Logo de SPAE" width="200"/>
 </p>
 
 **SPAE** es una solución robusta desarrollada para **Shekinah Services**, diseñada específicamente para docentes que gestionan múltiples grupos en diversas instituciones educativas. El sistema centraliza el control de asistencia, horarios e identidades académicas en una interfaz moderna y eficiente.
@@ -18,6 +18,25 @@
 * **Seguridad:** Usuarios con roles y permisos por módulo, contraseñas con PBKDF2 y sal por usuario, bloqueo tras intentos fallidos y cambio obligatorio de contraseñas temporales.
 * **Interfaz "Bootstrap-Style":** Navegación fluida y moderna basada en la paleta de colores institucional.
 * **Arquitectura de Datos Normalizada:** Base de datos relacional para evitar duplicidad de información.
+
+---
+
+## 📸 Capturas
+
+> Capturas tomadas con datos de demostración (los nombres son ficticios).
+
+![Pasar lista en SPAE](assets/capturas/pasar-lista.png)
+
+<table>
+  <tr>
+    <td><img src="assets/capturas/historial.png" alt="Historial de asistencia"><br><sub><b>Historial:</b> cada sesión con su porcentaje de asistencia y el detalle por estudiante</sub></td>
+    <td><img src="assets/capturas/estudiantes.png" alt="Catálogo de estudiantes"><br><sub><b>Estudiantes:</b> registro maestro y carnés por institución</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/capturas/grupos.png" alt="Gestión de grupos"><br><sub><b>Grupos:</b> inscripciones, calificaciones y Cuaderno Docente</sub></td>
+    <td><img src="assets/capturas/configuracion.png" alt="Configuración"><br><sub><b>Configuración:</b> sedes, años lectivos, turnos, roles y usuarios</sub></td>
+  </tr>
+</table>
 
 ---
 
