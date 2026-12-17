@@ -89,7 +89,7 @@ class GruposView(tk.Frame):
         tk.Label(filtro_frame, text="🔍 Buscar:", bg="white",
                  font=(tema.FUENTE, 9)).pack(side="left")
         self.var_filtro_g = tk.StringVar()
-        self.var_filtro_g.trace("w", lambda *a: self._filtrar_grupos())
+        self.var_filtro_g.trace_add("write", lambda *a: self._filtrar_grupos())
         ent = tk.Entry(filtro_frame, textvariable=self.var_filtro_g,
                        font=(tema.FUENTE, 10), relief="flat", bg="#f1f2f6",
                        highlightthickness=1, highlightbackground="#dfe6e9", width=35)
@@ -273,7 +273,7 @@ class GruposView(tk.Frame):
         f2.pack(fill="x", padx=8, pady=(6, 2))
         tk.Label(f2, text="🔍", bg="white").pack(side="left")
         self.var_filtro_disp = tk.StringVar()
-        self.var_filtro_disp.trace("w", lambda *a: self._filtrar_disponibles())
+        self.var_filtro_disp.trace_add("write", lambda *a: self._filtrar_disponibles())
         tk.Entry(f2, textvariable=self.var_filtro_disp,
                  font=(tema.FUENTE, 9), relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9").pack(

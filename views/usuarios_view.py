@@ -100,7 +100,7 @@ class UsuariosView(tk.Frame):
         tk.Label(filtro_f, text="🔍 Buscar:", bg="white",
                  font=(tema.FUENTE, 9)).pack(side="left")
         self.var_filtro = tk.StringVar()
-        self.var_filtro.trace("w", lambda *a: self._filtrar())
+        self.var_filtro.trace_add("write", lambda *a: self._filtrar())
         tk.Entry(filtro_f, textvariable=self.var_filtro,
                  font=(tema.FUENTE, 10), relief="flat", bg="#f1f2f6",
                  highlightthickness=1, highlightbackground="#dfe6e9",

@@ -1366,7 +1366,8 @@ def obtener_permisos_usuario(id_usuario):
     cursor.execute('''SELECT p.modulo, p.puede_ver, p.puede_editar, p.puede_eliminar
                       FROM Permisos p
                       JOIN UsuarioRoles ur ON p.id_rol = ur.id_rol
-                      WHERE ur.id_usuario = ?''', (id_usuario,))
+                      JOIN Roles r ON r.id_rol = p.id_rol
+                      WHERE ur.id_usuario = ? AND r.estado = 1''', (id_usuario,))
     rows = cursor.fetchall()
     conn.close()
     permisos = {mod: {"ver": 0, "editar": 0, "eliminar": 0} for mod in MODULOS_SISTEMA}

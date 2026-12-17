@@ -173,6 +173,18 @@ class TestPermisos(BaseTest):
         creador = db.obtener_permisos_usuario(self.id_admin)
         self.assertTrue(all(v["ver"] and v["editar"] and v["eliminar"] for v in creador.values()))
 
+    def test_rol_desactivado_no_otorga_permisos(self):
+        id_rol = db.insertar_rol("Temporal", "", self.id_admin)
+        db.guardar_permisos_rol(id_rol, {m: {"ver": 1, "editar": 1, "eliminar": 1}
+                                         for m in db.MODULOS_SISTEMA})
+        uid = db.insertar_usuario("temp", PWD, None, "T", None, id_rol, self.id_admin)
+        self.assertEqual(db.obtener_permisos_usuario(uid)["usuarios"]["editar"], 1)
+        db.desactivar_rol(id_rol, self.id_admin)
+        permisos = db.obtener_permisos_usuario(uid)
+        self.assertFalse(any(v["ver"] or v["editar"] or v["eliminar"] for v in permisos.values()))
+        db.activar_rol(id_rol, self.id_admin)
+        self.assertEqual(db.obtener_permisos_usuario(uid)["usuarios"]["editar"], 1)
+
 
 class TestGruposYAsistencia(BaseTest):
     def setUp(self):
