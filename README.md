@@ -26,18 +26,30 @@
 
 > Capturas tomadas con datos de demostración (los nombres son ficticios).
 
-![Pasar lista en SPAE](assets/capturas/pasar-lista.png)
+![Pantalla de Inicio de SPAE](assets/capturas/inicio.png)
+
+<sub><b>Inicio:</b> la clase de hoy, cómo va cada grupo frente a los mínimos y a quién conviene contactar</sub>
 
 <table>
   <tr>
-    <td><img src="assets/capturas/historial.png" alt="Historial de asistencia"><br><sub><b>Historial:</b> cada sesión con su porcentaje de asistencia y el detalle por estudiante</sub></td>
-    <td><img src="assets/capturas/estudiantes.png" alt="Catálogo de estudiantes"><br><sub><b>Estudiantes:</b> registro maestro y carnés por institución</sub></td>
+    <td width="50%"><img src="assets/capturas/pasar-lista.png" alt="Pasar lista"><br><sub><b>Pasar lista:</b> un clic o una tecla por estudiante, con aviso de faltas seguidas</sub></td>
+    <td width="50%"><img src="assets/capturas/historial.png" alt="Historial"><br><sub><b>Historial:</b> cada clase con su porcentaje, y el reporte en Excel</sub></td>
   </tr>
   <tr>
-    <td><img src="assets/capturas/grupos.png" alt="Gestión de grupos"><br><sub><b>Grupos:</b> inscripciones, calificaciones y Cuaderno Docente</sub></td>
-    <td><img src="assets/capturas/configuracion.png" alt="Configuración"><br><sub><b>Configuración:</b> sedes, años lectivos, turnos, roles y usuarios</sub></td>
+    <td width="50%"><img src="assets/capturas/calificaciones.png" alt="Calificaciones"><br><sub><b>Calificaciones:</b> evaluaciones por unidad, promedios y notas pendientes</sub></td>
+    <td width="50%"><img src="assets/capturas/cuaderno.png" alt="Cuaderno Docente"><br><sub><b>Cuaderno Docente:</b> mínimos de INATEC, qué falta revisar y Excel oficial</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/capturas/grupos.png" alt="Grupos"><br><sub><b>Grupos:</b> código, temporada, sede, turno y días de clase</sub></td>
+    <td width="50%"><img src="assets/capturas/inscripciones.png" alt="Inscripciones"><br><sub><b>Inscripciones:</b> quién está en el grupo y qué datos le faltan</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/capturas/estudiantes.png" alt="Estudiantes"><br><sub><b>Estudiantes:</b> la ficha de cada uno, con carnets y asistencia por grupo</sub></td>
+    <td width="50%"><img src="assets/capturas/configuracion.png" alt="Configuración"><br><sub><b>Configuración:</b> sedes, asignaturas, turnos, usuarios, roles y copia de seguridad</sub></td>
   </tr>
 </table>
+
+![Inicio de sesión de SPAE](assets/capturas/acceso.png)
 
 ---
 
