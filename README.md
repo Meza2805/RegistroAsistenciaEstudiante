@@ -12,7 +12,7 @@
 
 * **Gestión Multicentro:** Registra diferentes universidades o sedes (UNAN, INATEC, etc.) y asocia carnés específicos para cada estudiante en cada centro.
 * **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes. La lista se puede importar de Excel (**Inscripciones → Importar de Excel**), con su asistencia si el archivo la trae.
-* **Control de Asistencia:** Un clic o una tecla por estudiante (Presente, Ausente, Tardía, Excusa, Justificada), total en vivo y aviso de faltas seguidas, con historial y resumen por sesión.
+* **Control de Asistencia:** Un clic o una tecla por estudiante (Presente, Ausente, Tardía, Excusa, Justificada), total en vivo y aviso de faltas seguidas, con historial, resumen por sesión y **reporte en Excel** de cualquier grupo (porcentaje por estudiante, quién está bajo el mínimo y detalle por clase).
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y notas por estudiante.
 * **Cuaderno Docente INATEC:** Para sedes como CI Nicaragua, la app pide los datos que exige el formulario oficial (plan calendario, informe memoria, valoración del curso), revisa qué falta y genera el Excel con el formato oficial ya lleno.
 * **Seguridad:** Usuarios con roles y permisos por módulo, contraseñas con PBKDF2 y sal por usuario, bloqueo tras intentos fallidos y cambio obligatorio de contraseñas temporales.

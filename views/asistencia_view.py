@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import database
-from cuaderno import fechas
+from cuaderno import fechas, reporte
 from views import tema, ui
 from views.pasar_lista import ESTADOS, PasarListaTab
 from views.permisos import verificar_permiso
@@ -48,6 +48,8 @@ class HistorialTab(tk.Frame):
         barra.pack(fill="x")
         self.grupo = ui.SelectorGrupo(barra, self._grupo_elegido, inactivos=True)
         self.lbl_resumen = tk.Label(barra, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 10))
+        self.btn_reporte = ui.Boton(barra, "Reporte en Excel", self.exportar)
+        self.btn_reporte.pack(side="right", padx=(14, 0))
         self.lbl_resumen.pack(side="right", padx=(14, 0))
         self.grupo.pack(side="left")
 
@@ -103,6 +105,7 @@ class HistorialTab(tk.Frame):
                                    f"{asisten / total * 100:.0f}" if total else "", aus or "", tard or "", exc or "",
                                    just or ""), ""))
         self.sesiones.poner(filas)
+        self.btn_reporte.habilitar(bool(filas))
         self.lbl_resumen.config(text="" if not total_todo else f"{len(filas)} "
                                 f"{'clase' if len(filas) == 1 else 'clases'}  ·  asistencia "
                                 f"{asisten_todo / total_todo * 100:.1f} %")
@@ -122,6 +125,16 @@ class HistorialTab(tk.Frame):
         if self.sesiones.id() is not None:
             ui.Sesion.grupo = self.grupo.id()
             self._corregir(self._clases[self.sesiones.id()][0])
+
+    def exportar(self):
+        id_g = self.grupo.id()
+        if not id_g or not self._clases:
+            return
+        datos = database.obtener_datos_cuaderno(id_g)
+        if not database.obtener_cuaderno(id_g):
+            datos["docente"] = None  # El sugerido viene de otro grupo de la sede: puede ser de otro docente
+        ui.guardar_excel("Reporte de asistencia", datos.get("codigo_grupo") or datos.get("temporada")
+                         or datos.get("carrera_curso"), lambda ruta: reporte.generar(datos, ruta))
 
     def eliminar(self):
         id_ses = self.sesiones.id()

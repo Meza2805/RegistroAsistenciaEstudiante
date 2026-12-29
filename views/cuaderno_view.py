@@ -5,12 +5,9 @@ Pestañas de Grupos para Calificaciones y Cuaderno Docente (INATEC).
 - CuadernoTab: datos que exige el Cuaderno Docente para grupos de sedes marcadas
   (p. ej. CI Nicaragua), revisión de faltantes y generación del Excel oficial.
 """
-import os
-import subprocess
-import sys
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox
 
 import database
 from cuaderno import generador, minimos
@@ -816,23 +813,8 @@ class CuadernoTab(_BaseGrupoTab):
         if avisos and not messagebox.askyesno(
                 "Advertencias", f"Hay {len(avisos)} advertencia(s) (ver la lista).\n¿Desea generar el cuaderno de todas formas?"):
             return
-        carpeta = next((c for c in (os.path.expanduser("~/Documentos"), os.path.expanduser("~/Documents"))
-                        if os.path.isdir(c)), os.path.expanduser("~"))
-        # Sin caracteres que Windows no admite en nombres de archivo
-        codigo = "".join("-" if c in '\\/:*?"<>|' else c for c in (datos.get("temporada") or datos.get("codigo_grupo") or ""))
-        nombre = f"Cuaderno Docente {codigo}".strip() + ".xlsx"
-        ruta = filedialog.asksaveasfilename(title="Guardar Cuaderno Docente", initialdir=carpeta,
-                                            initialfile=nombre, defaultextension=".xlsx",
-                                            filetypes=[("Libro de Excel", "*.xlsx")])
-        if not ruta:
-            return
-        try:
-            generador.generar(datos, ruta)
-        except Exception as e:
-            messagebox.showerror("Error", f"No se pudo generar el cuaderno.\n\nDetalle: {e}")
-            return
-        if messagebox.askyesno("Cuaderno generado", f"Cuaderno guardado en:\n{ruta}\n\n¿Desea abrirlo ahora?"):
-            abrir_archivo(ruta)
+        ui.guardar_excel("Cuaderno Docente", datos.get("temporada") or datos.get("codigo_grupo"),
+                         lambda ruta: generador.generar(datos, ruta))
 
     # --- carga ---
     def cargar(self):
@@ -888,16 +870,3 @@ class CuadernoTab(_BaseGrupoTab):
         self.lbl_horas.config(text=f"{total:g}" + (f" de {carga:g}" if carga else "") + " horas",
                               fg=tema.EXITO if ok else tema.AVISO)
         self._sel_plan()
-
-
-def abrir_archivo(ruta):
-    """Abre un archivo con la aplicación predeterminada del sistema."""
-    try:
-        if sys.platform.startswith("win"):
-            os.startfile(ruta)  # noqa: S606 (solo Windows)
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", ruta])
-        else:
-            subprocess.Popen(["xdg-open", ruta])
-    except OSError as e:
-        messagebox.showwarning("Aviso", f"No se pudo abrir el archivo automáticamente.\n{e}")

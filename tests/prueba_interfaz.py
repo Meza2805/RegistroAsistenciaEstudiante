@@ -256,7 +256,7 @@ check("reinscribe al estudiante dado de baja", ultimo()[0] != "error" and
 print("6. Calificaciones y Cuaderno Docente")
 salida_xlsx = os.path.join(os.environ["XDG_DATA_HOME"], "cuaderno_prueba.xlsx")
 filedialog.asksaveasfilename = lambda **kw: salida_xlsx
-cv.abrir_archivo = lambda ruta: LOG.append(("abrir", ruta, None))
+ui.abrir_archivo = lambda ruta: LOG.append(("abrir", ruta, None))
 db.actualizar_centro(1, "Sede Central", "UNAN", uid, genera_cuaderno=1)
 db.guardar_unidad(g, 1, "Fundamentos")
 id_u = db.obtener_unidades(g)[0][0]
@@ -463,6 +463,12 @@ hist._grupo_elegido()
 pump()
 check("el historial se abre con la última clase", hist.sesiones.id() is not None and
       len(hist.detalle.tree.get_children()) == 2)
+reporte_xlsx = os.path.join(os.path.dirname(salida_xlsx), "reporte.xlsx")
+_guardar, filedialog.asksaveasfilename = filedialog.asksaveasfilename, lambda **kw: reporte_xlsx
+hist.btn_reporte.invoke()
+filedialog.asksaveasfilename = _guardar
+check("el historial genera el reporte en Excel", os.path.exists(reporte_xlsx) and
+      str(hist.btn_reporte.cget("state")) == "normal", ultimo())
 fecha = hist._clases[hist.sesiones.id()][0]
 hist.corregir()
 pump()

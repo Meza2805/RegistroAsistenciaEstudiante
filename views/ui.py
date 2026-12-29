@@ -1,9 +1,12 @@
 """Piezas comunes de la interfaz: botones, campos, tablas, ventanas y avisos."""
+import os
 import re
+import subprocess
+import sys
 import tkinter as tk
 import unicodedata
 from datetime import date, datetime
-from tkinter import ttk
+from tkinter import filedialog, messagebox, ttk
 
 import database
 from views import tema
@@ -232,6 +235,44 @@ def avisar(widget, texto):
     a.place(relx=1, rely=1, x=-24, y=-24, anchor="se")
     a.lift()
     raiz.after(3000, lambda: a.winfo_exists() and a.destroy())
+
+
+def abrir_archivo(ruta):
+    """Abre un archivo con la aplicación predeterminada del sistema."""
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(ruta)  # noqa: S606 (solo Windows)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", ruta])
+        else:
+            subprocess.Popen(["xdg-open", ruta])
+    except OSError as e:
+        messagebox.showwarning("Aviso", f"No se pudo abrir el archivo automáticamente.\n{e}")
+
+
+def guardar_excel(titulo, identificador, generar):
+    """Pregunta dónde guardar «titulo identificador.xlsx», llama a generar(ruta) y ofrece abrirlo."""
+    carpeta = next((c for c in (os.path.expanduser("~/Documentos"), os.path.expanduser("~/Documents"))
+                    if os.path.isdir(c)), os.path.expanduser("~"))
+    # Sin caracteres que Windows no admite en nombres de archivo
+    limpio = "".join("-" if c in '\\/:*?"<>|' else c for c in identificador or "")
+    ruta = filedialog.asksaveasfilename(title=f"Guardar {titulo}", initialdir=carpeta,
+                                        initialfile=f"{titulo} {limpio}".strip() + ".xlsx", defaultextension=".xlsx",
+                                        filetypes=[("Libro de Excel", "*.xlsx")])
+    if not ruta:
+        return False
+    try:
+        generar(ruta)
+    except PermissionError:
+        messagebox.showerror("No se pudo guardar", "El archivo está abierto o no tiene permiso para guardar en esa "
+                                                   "carpeta.\n\nCiérrelo en Excel o elija otro nombre.")
+        return False
+    except Exception as e:
+        messagebox.showerror("Error", f"No se pudo generar el archivo.\n\nDetalle: {e}")
+        return False
+    if messagebox.askyesno("Archivo generado", f"Guardado en:\n{ruta}\n\n¿Desea abrirlo ahora?"):
+        abrir_archivo(ruta)
+    return True
 
 
 # ---------------------------------------------------------------------------
