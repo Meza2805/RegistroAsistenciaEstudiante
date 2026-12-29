@@ -106,6 +106,12 @@ class TestAgenda(unittest.TestCase):
         self.assertFalse(fechas.agenda(d, FIN + timedelta(days=7))["hoy"])
         self.assertIsNone(fechas.agenda({**d, "dias_clase": []}, INICIO))
 
+    def test_sin_fechas_del_curso_cuenta_desde_la_primera_lista(self):
+        d = {**curso([set(range(10))]), "fecha_inicio": None, "fecha_fin": None}  # Una lista, el 13
+        self.assertEqual(fechas.agenda(d, date(2026, 10, 17))["sin_lista"], [date(2026, 10, 15)])
+        self.assertEqual(fechas.agenda({**d, "sesiones": []}, date(2026, 10, 17))["sin_lista"], [])
+        self.assertEqual(fechas.agenda({**d, "sesiones": []}, date(2026, 10, 17))["proxima"], date(2026, 10, 20))
+
     def test_un_feriado_no_es_una_lista_olvidada(self):
         d = {**curso([]), "fecha_inicio": date(2026, 12, 1), "fecha_fin": date(2026, 12, 31)}
         a = fechas.agenda(d, date(2026, 12, 8))  # Martes, Inmaculada Concepción

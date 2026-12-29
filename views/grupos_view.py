@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import database
-from cuaderno import lista
+from cuaderno import fechas, lista
 from views import tema, ui
 from views.catalogos_view import CatalogoView
 from views.copiar_grupo import CopiarGrupo
@@ -59,12 +59,12 @@ class GruposView(tk.Frame):
 
 class ListaGrupos(CatalogoView):
     # Cada fila: id, asignatura, código asig., sede, institución, año, turno, hora inicio, hora fin, estado,
-    #            f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno, código, temporada
+    #            f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno, código, temporada, días de clase
     nuevo, singular = "Nuevo grupo", "grupo"
     modulo = "grupos"
     columnas = [("codigo", "Código", 160, "w"), ("temporada", "Temporada", 90, "w"),
                 ("asignatura", "Asignatura", 220, "w"), ("sede", "Sede", 170, "w"), ("anio", "Año", 60, "w"),
-                ("turno", "Turno", 110, "w"), ("alumnos", "Estudiantes", 95, "center")]
+                ("turno", "Turno", 110, "w"), ("dias", "Días", 100, "w"), ("alumnos", "Estudiantes", 95, "center")]
     k_estado = 9
     auditable = False
     al_desactivar = "Deja de aparecer en Inicio, Pasar lista, Calificaciones y Cuaderno Docente. No se borra nada y puede " \
@@ -82,7 +82,8 @@ class ListaGrupos(CatalogoView):
         return database.obtener_todos_grupos()
 
     def valores(self, f):
-        return f[18] or "", f[19] or "", f[1], f[3], f[5], f[6], database.contar_estudiantes_grupo(f[0])
+        return f[18] or "", f[19] or "", f[1], f[3], f[5], f[6], \
+            ", ".join(d[:3] for d in f[20].split(",") if d), database.contar_estudiantes_grupo(f[0])
 
     def nombre(self, f):
         return database.etiqueta_grupo(f)
@@ -277,6 +278,9 @@ class FormGrupo(ui.Dialogo):
             fila = self.fila() if i == 2 else fila
             combos.append(self.campo(texto, lambda p, v=var, c=cat: ttk.Combobox(
                 p, textvariable=v, values=list(c), state="readonly", width=26 if v is self.vars[3] else 10), en=fila if i > 1 else None))
+        actuales = g[20].split(",") if g else []
+        self.vars_dias = {d: tk.BooleanVar(self, d in actuales) for d in fechas.DIAS}
+        self.campo("Días de clase", self._dias, "Para avisarle en Inicio cuando haya clase o falte una lista.")
         self.var_codigo = tk.StringVar(self, g[18] if g else "")
         self.campo("Código de grupo", lambda p: ui.entrada(p, textvariable=self.var_codigo),
                    "Ej. CCA-0193-10-2026. No se repite; si aún no lo tiene, déjelo vacío.")
@@ -291,6 +295,12 @@ class FormGrupo(ui.Dialogo):
         vacio = next((n for n, c in zip(("asignaturas", "sedes", "años lectivos", "turnos"), self.catalogos) if not c), None)
         if vacio:
             self.error(f"Todavía no hay {vacio}. Agréguelos primero en Configuración.")
+
+    def _dias(self, parent):
+        marco = tk.Frame(parent, bg="white")
+        for dia, var in self.vars_dias.items():
+            ui.casilla(marco, dia[:3], var).pack(side="left", padx=(0, 6))
+        return marco
 
     def _id(self, i):
         return self.catalogos[i].get(self.vars[i].get())
@@ -314,10 +324,11 @@ class FormGrupo(ui.Dialogo):
         if database.verificar_duplicado_grupo(*ids, excluir_id=self.id_grupo, codigo=codigo, temporada=temporada):
             return self.error("Ya existe un grupo de esa asignatura, sede, año y turno. Si es otro grupo del mismo "
                               "curso, escriba su código" + (" o su temporada." if ids[1] in self.con_temporada else "."))
+        dias = ",".join(d for d, v in self.vars_dias.items() if v.get())
         if self.id_grupo:
-            ok = database.actualizar_grupo(self.id_grupo, *ids, self.usuario_id, codigo, temporada)
+            ok = database.actualizar_grupo(self.id_grupo, *ids, self.usuario_id, codigo, temporada, dias)
         else:
-            ok = database.insertar_grupo(*ids, self.usuario_id, codigo, temporada)
+            ok = database.insertar_grupo(*ids, self.usuario_id, codigo, temporada, dias)
         if not ok:
             return self.error("No se pudo guardar. Verifique que no haya duplicados.")
         self.destroy()

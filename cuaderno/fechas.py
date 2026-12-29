@@ -64,6 +64,7 @@ def agenda(datos, hoy):
     if not dias:
         return None
     dadas = {s["fecha"] for s in datos["sesiones"]}
+    desde = ini or min(dadas, default=hoy)  # Sin fecha de inicio, el curso empieza con su primera lista
 
     def hay_clase(f):
         return ((not ini or f >= ini) and (not fin or f <= fin) and DIAS[f.weekday()] in dias
@@ -72,7 +73,7 @@ def agenda(datos, hoy):
     recientes = [hoy - timedelta(days=k) for k in range(7, 0, -1)]
     return {"hoy": hay_clase(hoy), "tomada": hoy in dadas,
             "proxima": siguientes[0] if siguientes and (not fin or siguientes[0] <= fin) else None,
-            "sin_lista": [f for f in recientes if hay_clase(f) and f not in dadas]}
+            "sin_lista": [f for f in recientes if f >= desde and hay_clase(f) and f not in dadas]}
 
 
 def clases_del_curso(datos):

@@ -375,6 +375,19 @@ if faltante:
     check("Inicio abre la lista olvidada en su fecha", app.content_area.winfo_children()[0].tab_lista._cargado ==
           (g, faltante.isoformat()), app.content_area.winfo_children()[0].tab_lista._cargado)
 db.guardar_cuaderno(g, _antes, app.usuario_id)
+app.switch_tab("groups")
+pump()
+fg = FormGrupo(app.content_area.winfo_children()[0], app.usuario_id, g2)
+for v in fg.vars_dias.values():
+    v.set(True)
+fg._guardar()
+check("el formulario del grupo guarda los días de clase", db.obtener_dias_clase(g2) == fechas.DIAS, db.obtener_dias_clase(g2))
+db.activar_grupo(g2, app.usuario_id)
+app.switch_tab("home")
+pump()
+check("Inicio avisa la clase de hoy aunque el grupo no tenga cuaderno guardado",
+      any(p[0] == g2 for p in app.content_area.winfo_children()[0].pendientes_hoy) or hoy in fechas.feriados(hoy.year))
+db.desactivar_grupo(g2, app.usuario_id)
 app.switch_tab("home")
 pump()
 hv = app.content_area.winfo_children()[0]

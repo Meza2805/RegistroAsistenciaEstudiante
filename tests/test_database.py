@@ -269,6 +269,32 @@ class TestGruposYAsistencia(BaseTest):
         self.assertEqual(db.obtener_todos_grupos()[0][18:20], ("CCA-9", ""))
         self.assertIsNotNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "", "XIV"))
 
+    def test_migracion_pasa_los_dias_del_cuaderno_al_grupo(self):
+        for quitar in (("dias_clase",), ("dias_clase", "temporada"), ("dias_clase", "codigo", "temporada")):
+            with self.subTest(quitar=quitar):
+                db.guardar_cuaderno(self.grupo, {"dias_clase": "Martes,Jueves"}, self.id_admin)
+                # La versión más antigua no admitía repetir el curso
+                otro = None if "codigo" in quitar else db.insertar_grupo(1, 1, 1, 1, self.id_admin, f"C{len(quitar)}")
+                self.retroceder_grupos(quitar)
+                db.inicializar_db()
+                db.inicializar_db()
+                self.assertEqual(db.obtener_dias_clase(self.grupo), ["Martes", "Jueves"])
+                if otro:
+                    self.assertEqual(db.obtener_dias_clase(otro), [])
+                    conn = db.obtener_conexion()
+                    conn.execute("DELETE FROM Grupos WHERE id_grupo=?", (otro,))
+                    conn.commit()
+                    conn.close()
+
+    def test_dias_de_clase_sin_cuaderno(self):
+        g = db.insertar_grupo(1, 1, 1, 1, self.id_admin, "D-1", dias_clase="Lunes,Sábado")
+        self.assertEqual(db.obtener_datos_cuaderno(g)["dias_clase"], ["Lunes", "Sábado"])
+        self.assertIsNone(db.obtener_cuaderno(g))  # Indicar los días no crea un cuaderno
+        db.actualizar_grupo(g, 1, 1, 1, 1, self.id_admin, "D-1")
+        self.assertEqual(db.obtener_dias_clase(g), ["Lunes", "Sábado"])
+        db.actualizar_grupo(g, 1, 1, 1, 1, self.id_admin, "D-1", dias_clase="")
+        self.assertEqual(db.obtener_dias_clase(g), [])
+
     def test_migracion_de_base_anterior(self):
         """Una base sin Grupos.codigo se actualiza sin perder datos y deja una copia de respaldo."""
         db.inscribir_estudiante(self.grupo, self.est)

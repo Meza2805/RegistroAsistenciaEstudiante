@@ -95,6 +95,7 @@ _SQL_GRUPOS = '''CREATE TABLE IF NOT EXISTS {tabla} (
     id_turno INTEGER NOT NULL,
     codigo TEXT NOT NULL DEFAULT '' COLLATE NOCASE,     -- Código oficial (INATEC): no se repite entre grupos
     temporada TEXT NOT NULL DEFAULT '' COLLATE NOCASE,  -- Solo sedes con Cuaderno Docente (CI Nicaragua)
+    dias_clase TEXT NOT NULL DEFAULT '',                -- 'Martes,Jueves'
     estado INTEGER DEFAULT 1,
     usuario_crea INTEGER,
     fecha_creacion TEXT,
@@ -109,16 +110,26 @@ _SQL_GRUPOS = '''CREATE TABLE IF NOT EXISTS {tabla} (
 )'''
 
 
+_SQL_DIAS_DEL_CUADERNO = '''UPDATE {tabla} SET dias_clase = COALESCE(
+    (SELECT cg.dias_clase FROM CuadernoGrupo cg WHERE cg.id_grupo = {tabla}.id_grupo), '')'''
+
+
 def _migrar_grupos():
     """
     Bases anteriores: agrega Grupos.codigo y Grupos.temporada y los incluye en la regla de duplicados,
     para admitir el mismo curso varias veces en un año. SQLite no permite cambiar un UNIQUE, así que se
     reconstruye la tabla. Antes se guarda una copia de la base en la misma carpeta de datos.
+    Los días de clase pasan del cuaderno al grupo, para que los tengan todas las sedes.
     """
     conn = obtener_conexion()
     try:
         actuales = {fila[1] for fila in conn.execute("PRAGMA table_info(Grupos)")}
         if "temporada" in actuales:
+            if "dias_clase" not in actuales:
+                with conn:
+                    conn.execute("BEGIN")
+                    conn.execute("ALTER TABLE Grupos ADD COLUMN dias_clase TEXT NOT NULL DEFAULT ''")
+                    conn.execute(_SQL_DIAS_DEL_CUADERNO.format(tabla="Grupos"))
             return
         ruta = f"{os.path.splitext(DB_NAME)[0]}_respaldo_{datetime.now():%Y%m%d_%H%M%S}.db"
         copia = sqlite3.connect(ruta)
@@ -141,6 +152,7 @@ def _migrar_grupos():
             conn.execute('''UPDATE Grupos_nueva SET codigo = COALESCE((SELECT TRIM(codigo_grupo) FROM CuadernoGrupo cg
                             WHERE cg.id_grupo = Grupos_nueva.id_grupo), '')
                             WHERE codigo = '' ''')
+            conn.execute(_SQL_DIAS_DEL_CUADERNO.format(tabla="Grupos_nueva"))
             conn.execute("DROP TABLE Grupos")
             conn.execute("ALTER TABLE Grupos_nueva RENAME TO Grupos")
             conn.execute("COMMIT")
@@ -1454,7 +1466,8 @@ def obtener_todos_grupos():
                t.nombre_turno, t.hora_inicio, t.hora_fin,
                g.estado, g.fecha_creacion,
                u1.username, g.fecha_modificacion, u2.username,
-               g.id_asignatura, g.id_centro, g.id_anio, g.id_turno, g.codigo, g.temporada
+               g.id_asignatura, g.id_centro, g.id_anio, g.id_turno, g.codigo, g.temporada,
+               g.dias_clase
         FROM Grupos g
         JOIN Asignaturas a  ON g.id_asignatura = a.id_asignatura
         JOIN Centros c       ON g.id_centro     = c.id_centro
@@ -1488,7 +1501,8 @@ def grupo_con_codigo(codigo, excluir_id=None):
                  if codigo and r[18].strip().lower() == codigo and r[0] != excluir_id), None)
 
 
-def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo="", temporada=""):
+def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo="", temporada="", dias_clase=""):
+    """dias_clase: 'Martes,Jueves'."""
     if grupo_con_codigo(codigo):
         return None
     conn = obtener_conexion()
@@ -1496,10 +1510,10 @@ def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario, codi
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
         cursor.execute('''INSERT INTO Grupos
-            (id_asignatura, id_centro, id_anio, id_turno, codigo, temporada, usuario_crea, fecha_creacion)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+            (id_asignatura, id_centro, id_anio, id_turno, codigo, temporada, dias_clase, usuario_crea, fecha_creacion)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
             (id_asignatura, id_centro, id_anio, id_turno, (codigo or "").strip(),
-             (temporada or "").strip(), id_usuario, ahora))
+             (temporada or "").strip(), dias_clase or "", id_usuario, ahora))
         conn.commit()
         return cursor.lastrowid
     except sqlite3.IntegrityError:
@@ -1508,7 +1522,9 @@ def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario, codi
         conn.close()
 
 
-def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo="", temporada=""):
+def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo="", temporada="",
+                     dias_clase=None):
+    """dias_clase None deja los que tenía."""
     if grupo_con_codigo(codigo, id_grupo):
         return False
     conn = obtener_conexion()
@@ -1517,10 +1533,10 @@ def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_u
     try:
         cursor.execute('''UPDATE Grupos
             SET id_asignatura=?, id_centro=?, id_anio=?, id_turno=?, codigo=?, temporada=?,
-                usuario_modifica=?, fecha_modificacion=?
+                dias_clase=COALESCE(?, dias_clase), usuario_modifica=?, fecha_modificacion=?
             WHERE id_grupo=?''',
             (id_asignatura, id_centro, id_anio, id_turno, (codigo or "").strip(),
-             (temporada or "").strip(), id_usuario, ahora, id_grupo))
+             (temporada or "").strip(), dias_clase, id_usuario, ahora, id_grupo))
         # El código es el mismo dato que muestra el Cuaderno Docente
         cursor.execute("UPDATE CuadernoGrupo SET codigo_grupo=? WHERE id_grupo=?",
                        ((codigo or "").strip() or None, id_grupo))
@@ -1748,13 +1764,24 @@ def grupo_genera_cuaderno(id_grupo):
     return bool(row and row[0])
 
 
+def obtener_dias_clase(id_grupo):
+    """['Martes', 'Jueves'], o [] si no se han indicado."""
+    conn = obtener_conexion()
+    row = conn.execute("SELECT dias_clase FROM Grupos WHERE id_grupo=?", (id_grupo,)).fetchone()
+    conn.close()
+    return [d for d in (row[0] if row else "").split(",") if d]
+
+
 def obtener_cuaderno(id_grupo):
     """Datos guardados del cuaderno como dict, o None si aún no se han registrado."""
     conn = obtener_conexion()
     row = conn.execute(f"SELECT {', '.join(CAMPOS_CUADERNO)} FROM CuadernoGrupo WHERE id_grupo=?",
                        (id_grupo,)).fetchone()
     conn.close()
-    return dict(zip(CAMPOS_CUADERNO, row)) if row else None
+    if not row:
+        return None
+    # Los días de clase son del grupo: se pueden cambiar sin abrir el cuaderno
+    return {**dict(zip(CAMPOS_CUADERNO, row)), "dias_clase": ",".join(obtener_dias_clase(id_grupo))}
 
 
 def datos_sugeridos_cuaderno(id_grupo, id_usuario):
@@ -1780,7 +1807,8 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
         asignatura, turno, h_ini, h_fin, _, nombre_centro, universidad, codigo = g
         centro = f"{universidad} - {nombre_centro}" if universidad else nombre_centro
         datos.update(carrera_curso=asignatura, modulo_formativo=asignatura, centro_tecnologico=centro,
-                     lugar_realizacion=centro, horario=f"{h_ini} - {h_fin}", codigo_grupo=codigo or None)
+                     lugar_realizacion=centro, horario=f"{h_ini} - {h_fin}", codigo_grupo=codigo or None,
+                     dias_clase=",".join(obtener_dias_clase(id_grupo)))
     if u:
         datos["docente"] = " ".join(p for p in u if p)
     datos["nota_minima"] = 60
@@ -1809,6 +1837,8 @@ def guardar_cuaderno(id_grupo, datos, id_usuario):
             if (datos.get("codigo_grupo") or "").strip():
                 conn.execute("UPDATE OR IGNORE Grupos SET codigo=? WHERE id_grupo=?",
                              (datos["codigo_grupo"].strip(), id_grupo))
+            if "dias_clase" in datos:
+                conn.execute("UPDATE Grupos SET dias_clase=? WHERE id_grupo=?", (datos["dias_clase"] or "", id_grupo))
     finally:
         conn.close()
 
@@ -1844,9 +1874,10 @@ def copiar_grupo(id_origen, id_anio, id_turno, codigo, temporada, fecha_inicio, 
                 datos["horario"] = " - ".join(conn.execute(
                     "SELECT hora_inicio, hora_fin FROM Turnos WHERE id_turno=?", (id_turno,)).fetchone())
             nuevo = conn.execute('''INSERT INTO Grupos
-                (id_asignatura, id_centro, id_anio, id_turno, codigo, temporada, usuario_crea, fecha_creacion)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-                (asignatura, centro, id_anio, id_turno, codigo.strip(), temporada.strip(), id_usuario, ahora)).lastrowid
+                (id_asignatura, id_centro, id_anio, id_turno, codigo, temporada, dias_clase, usuario_crea, fecha_creacion)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (asignatura, centro, id_anio, id_turno, codigo.strip(), temporada.strip(), dias_clase or "", id_usuario,
+                 ahora)).lastrowid
             columnas = ["id_grupo"] + CAMPOS_CUADERNO + ["usuario_modifica", "fecha_modificacion"]
             conn.execute(f"INSERT INTO CuadernoGrupo ({', '.join(columnas)}) "
                          f"VALUES ({', '.join('?' * len(columnas))})",

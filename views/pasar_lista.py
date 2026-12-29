@@ -146,8 +146,7 @@ class PasarListaTab(tk.Frame):
         self._ir_a(f)
 
     def _dias_de_clase(self):
-        c = database.obtener_cuaderno(self.id_grupo()) if self.id_grupo() else None
-        return [d for d in ((c or {}).get("dias_clase") or "").split(",") if d]
+        return database.obtener_dias_clase(self.id_grupo()) if self.id_grupo() else []
 
     def _seleccion(self):
         """(id_grupo, fecha) elegidos arriba, que pueden no ser todavía los de la lista en pantalla."""

@@ -85,6 +85,14 @@ class TestReglasInatec(BaseCuaderno):
         r = generador.resumen(db.obtener_datos_cuaderno(self.g))
         self.assertLessEqual(r["horas_impartidas"], 20)
 
+    def test_dias_de_clase_son_los_mismos_en_grupo_y_cuaderno(self):
+        self.assertEqual(db.obtener_dias_clase(self.g), ["Martes", "Jueves"])
+        db.actualizar_grupo(self.g, 1, 1, 1, 1, self.u, "CCA-TEST", dias_clase="Lunes")
+        self.assertEqual(db.obtener_cuaderno(self.g)["dias_clase"], "Lunes")
+        self.assertEqual(db.obtener_datos_cuaderno(self.g)["dias_clase"], ["Lunes"])
+        db.guardar_cuaderno(self.g, {"aula": "Lab 1"}, self.u)  # Guardar otra parte no los cambia
+        self.assertEqual(db.obtener_dias_clase(self.g), ["Lunes"])
+
     def test_codigo_es_el_mismo_en_grupo_y_cuaderno(self):
         self.assertEqual(db.obtener_todos_grupos()[0][18], "CCA-TEST")
         db.actualizar_grupo(self.g, 1, 1, 1, 1, self.u, "CCA-2", "XIV")
