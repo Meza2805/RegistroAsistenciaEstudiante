@@ -129,7 +129,7 @@ class AppAsistencia:
 
     def abrir_mi_cuenta(self):
         if self.switch_tab("config"):
-            self.content_area.winfo_children()[0].mostrar("usuarios").ir_a_mi_cuenta()
+            self.content_area.winfo_children()[0].mostrar("cuenta")
 
     def cerrar_sesion(self):
         """Vuelve al acceso sin cerrar el programa, para que entre otra persona."""
@@ -158,8 +158,8 @@ class AppAsistencia:
         else:
             view = {"config": ConfiguracionView, "estudiantes": EstudiantesView, "groups": GruposView,
                     "asistencia": AsistenciaView}[key](self.content_area, self.usuario_id)
-            if key == "estudiantes":
-                view.ir_a = self.ir_a  # Para abrir un grupo desde la ficha del estudiante
+            if key in ("estudiantes", "config"):
+                view.ir_a = self.ir_a  # Para abrir un grupo desde una ficha
             if key == "groups":
                 view.tab_cuaderno.ir_a = self.ir_a  # Para corregir lo que falta en otras secciones
         view.pack(fill="both", expand=True)

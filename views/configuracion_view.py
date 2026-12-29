@@ -1,7 +1,9 @@
+import database
 from views import ui
 from views.catalogos_view import AniosLectivosView, AsignaturasView, CentrosView, TurnosView
+from views.copia_view import CopiaView
 from views.roles_view import RolesView
-from views.usuarios_view import UsuariosView
+from views.usuarios_view import MiCuentaView, UsuariosView
 
 
 class ConfiguracionView(ui.SeccionesView):
@@ -11,6 +13,14 @@ class ConfiguracionView(ui.SeccionesView):
         ("Años lectivos", "anios", AniosLectivosView, "configuracion"),
         ("Asignaturas", "materias", AsignaturasView, "configuracion"),
         ("Turnos", "turnos", TurnosView, "configuracion"),
+        ("Usuarios", "usuarios", UsuariosView, "usuarios"),
         ("Roles y permisos", "roles", RolesView, "roles"),
-        ("Usuarios y mi cuenta", "usuarios", UsuariosView, None),  # Para todos: incluye "Mi cuenta"
+        ("Mi cuenta", "cuenta", MiCuentaView, None),
     ]
+    APARTADOS = {"centros": "SUS CLASES", "anios": "SUS CLASES", "materias": "SUS CLASES", "turnos": "SUS CLASES",
+                 "usuarios": "ACCESO", "roles": "ACCESO", "cuenta": "ACCESO", "copia": "SUS DATOS"}
+
+    def __init__(self, parent, usuario_id):
+        if database.obtener_rol_usuario(usuario_id) == "Creador":  # La copia lleva los datos de todos
+            self.SECCIONES = self.SECCIONES + [("Copia de seguridad", "copia", CopiaView, None)]
+        super().__init__(parent, usuario_id)

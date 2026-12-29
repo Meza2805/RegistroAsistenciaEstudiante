@@ -3,6 +3,9 @@ import database
 
 ACCIONES = {"ver": "ver", "editar": "crear o modificar", "eliminar": "desactivar o eliminar"}
 
+MODULOS = {"asistencia": "Asistencia", "grupos": "Grupos", "estudiantes": "Estudiantes",
+           "configuracion": "Configuración", "usuarios": "Usuarios", "roles": "Roles"}
+
 
 def tiene_permiso(id_usuario, modulo, accion):
     """Consulta en vivo los permisos del rol del usuario (accion: ver | editar | eliminar)."""

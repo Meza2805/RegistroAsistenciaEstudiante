@@ -6,7 +6,7 @@ from tkinter import messagebox
 
 import database
 from views import tema, ui
-from views.permisos import verificar_permiso
+from views.permisos import tiene_permiso, verificar_permiso
 
 
 class CatalogoView(tk.Frame):
@@ -21,6 +21,8 @@ class CatalogoView(tk.Frame):
     ancho_panel = 0  # Mayor que cero: a la derecha va una ficha con el detalle de lo elegido
     opcionales = "modificado", "creado"
     minimo_larga = 120
+    elegir_primero = False  # Al abrir, muestra la ficha del primero
+    sin_elegir = ""
     ayuda_buscar = "Buscar…"
     estados = "Activo", "Inactivo"
     acciones_estado = "Desactivar", "Activar"
@@ -30,7 +32,11 @@ class CatalogoView(tk.Frame):
         super().__init__(parent, bg=tema.FONDO if self.titulo else "white")
         self.usuario_id = usuario_id
         self._filas = {}
-        self.auditoria = self.auditable and database.obtener_rol_usuario(usuario_id) == "Creador"
+        self._edita = tiene_permiso(usuario_id, self.modulo, "editar")
+        self._elimina = tiene_permiso(usuario_id, self.modulo, "eliminar")
+        self._ve_grupos = tiene_permiso(usuario_id, "grupos", "ver")
+        self._ve_autor = database.obtener_rol_usuario(usuario_id) == "Creador"
+        self.auditoria = self.auditable and self._ve_autor and not self.ancho_panel  # Con ficha, va en la ficha
         self._filtro = self.FILTROS[0][0] if self.FILTROS else None
         t = self
         if self.titulo:
@@ -45,7 +51,8 @@ class CatalogoView(tk.Frame):
             t.pack(side="left", expand=True, fill="both")
         barra = tk.Frame(t, bg="white", padx=14, pady=12)
         barra.pack(fill="x")
-        ui.Boton(cab if self.titulo else barra, f"＋  {self.nuevo}", self.crear, "primario").pack(side="right")
+        if self._edita:
+            ui.Boton(cab if self.titulo else barra, f"＋  {self.nuevo}", self.crear, "primario").pack(side="right")
 
         columnas = list(self.columnas)
         if self.k_estado is not None and self.col_estado:
@@ -69,12 +76,16 @@ class CatalogoView(tk.Frame):
 
         self.botones = [ui.Boton(pie, texto, comando) for texto, comando in [("Editar", self.editar), *self.acciones()]]
         for b in self.botones:
-            b.pack(side="left", padx=(0, 8))
+            if self._edita:
+                b.pack(side="left", padx=(0, 8))
         if self.k_estado is not None:
             self.btn_estado = ui.Boton(pie, self.acciones_estado[0], self.cambiar_estado)
-            self.btn_estado.pack(side="right")
+            if self._elimina:
+                self.btn_estado.pack(side="right")
             self.botones.append(self.btn_estado)
         self.cargar()
+        if self.elegir_primero and self.tabla.tree.get_children():
+            self.tabla.elegir(self.tabla.tree.get_children()[0])
 
     # --- lo que define cada catálogo ---
     def acciones(self):
@@ -105,8 +116,12 @@ class CatalogoView(tk.Frame):
         """Claves de FILTROS a las que pertenece la fila, además de la primera."""
         return ()
 
-    def detalle(self, fila):
-        """Llena self.panel con lo elegido (o None)."""
+    def detalle(self, m, fila, ancho):
+        """Llena el marco m, de ese ancho, con los datos de lo elegido."""
+
+    def aviso_estado(self, fila):
+        """Lo que se explica antes de desactivar."""
+        return self.al_desactivar
 
     def puede_cambiar(self, id_reg):
         return True
@@ -147,7 +162,7 @@ class CatalogoView(tk.Frame):
             fila = self._filas.get(id_reg)
             self.btn_estado.config(text=self.acciones_estado[1 if fila and not fila[self.k_estado] else 0])
         if self.ancho_panel:
-            self.detalle(self._filas.get(id_reg))
+            self._ficha(self._filas.get(id_reg))
 
     def crear(self):
         self._formulario(None)
@@ -189,23 +204,117 @@ class CatalogoView(tk.Frame):
         fila = self._filas[id_reg]
         activo = fila[self.k_estado]
         if activo and not messagebox.askyesno(self.acciones_estado[0], f"¿{self.acciones_estado[0]} «{self.nombre(fila)}»?"
-                                              f"\n\n{self.al_desactivar}"):
+                                              f"\n\n{self.aviso_estado(fila)}"):
             return
         self.poner_estado(id_reg, not activo)
         self.cargar()
         ui.avisar(self, f"{self.nombre(fila)}: {self.estados[1 if activo else 0].lower()}")
 
 
-class CentrosView(CatalogoView):
-    titulo, texto = "Sedes", "Los lugares donde imparte clases"
-    nuevo, singular = "Nueva sede", "sede"
-    columnas = [("sede", "Sede", 220, "w"), ("inst", "Institución", 220, "w"), ("cuaderno", "Cuaderno Docente", 130, "w")]
+    # --- ficha ---
+    def _ficha(self, f):
+        for w in self.panel.winfo_children():
+            w.destroy()
+        if not f:
+            tk.Label(self.panel, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 10), justify="center",
+                     text=self.sin_elegir if self._filas else "").pack(expand=True)
+            return
+        m = tk.Frame(ui.desplazable(self.panel), bg="white", padx=18, pady=16)
+        m.pack(fill="both", expand=True)
+        self.detalle(m, f, tema.px(self.ancho_panel - 60))
+        if self.auditable and self._ve_autor:
+            for texto, k in (("Registrado", self.k_estado + 1), ("Modificado", self.k_estado + 3)):
+                if f[k]:
+                    ui.ayuda(m, f"{texto}: " + " · ".join(p for p in (ui.fecha_corta(f[k]), f[k + 1]) if p)).pack(
+                        fill="x", pady=(16 if texto == "Registrado" else 0, 0))
+
+    @staticmethod
+    def _titulo(m, texto):
+        ui.etiqueta(m, texto, font=(tema.FUENTE, 8, "bold"), fg=tema.GRIS).pack(fill="x", pady=(16, 4))
+
+    @staticmethod
+    def _enlace(m, texto, comando):
+        return tk.Button(m, text=texto, command=comando, bg="white", fg=tema.PRIMARIO, activebackground="white", relief="flat",
+                         bd=0, padx=0, font=(tema.FUENTE, 9, "bold"), cursor="hand2")
+
+    def _fila(self, m, accion, comando):
+        """Renglón con su acción a la derecha. Devuelve el marco de la izquierda."""
+        fila = tk.Frame(m, bg="white")
+        fila.pack(fill="x", pady=(0, 10))
+        if accion:
+            self._enlace(fila, accion, comando).pack(side="right", anchor="n")
+        izq = tk.Frame(fila, bg="white")
+        izq.pack(side="left", fill="x", expand=True)
+        return izq
+
+    def _abrir(self, id_grupo):
+        ui.Sesion.grupo = id_grupo
+        self.master.master.ir_a("groups", 1)
+
+class CatalogoDeGrupos(CatalogoView):
+    """Lo que se elige al crear un grupo. La ficha dice qué grupos lo usan."""
+    k_grupo = 0  # Posición de su id en obtener_todos_grupos
+    ancho_panel = 290
+    elegir_primero = True
+    sin_elegir = "Elija un registro para ver\nqué grupos lo usan."
 
     def datos(self):
+        self._grupos = {}
+        for g in database.obtener_todos_grupos():
+            self._grupos.setdefault(g[self.k_grupo], []).append(g)
+        return self.registros()
+
+    def registros(self):
+        raise NotImplementedError
+
+    def _activos(self, f):
+        return sum(1 for g in self._grupos.get(f[0], []) if g[9])
+
+    def aviso_estado(self, fila):
+        n = self._activos(fila)
+        return self.al_desactivar + (f"\n\n{'Lo usa 1 grupo activo, que sigue' if n == 1 else f'Lo usan {n} grupos activos, que siguen'}"
+                                     " funcionando igual." if n else "")
+
+    def resumen(self, f):
+        """Línea bajo el título de la ficha."""
+        return ""
+
+    def detalle(self, m, f, ancho):
+        ui.etiqueta(m, f[1], font=(tema.FUENTE, 14, "bold"), wraplength=ancho, justify="left").pack(fill="x")
+        ui.ayuda(m, " · ".join(p for p in (self.resumen(f), "" if f[self.k_estado] else "Inactivo") if p),
+                 wraplength=ancho).pack(fill="x")
+        self._titulo(m, "GRUPOS")
+        grupos = self._grupos.get(f[0], [])
+        for g in grupos[:12]:
+            puede = self._ve_grupos and getattr(self.master.master, "ir_a", None)
+            fila = self._fila(m, "Abrir" if puede else "", lambda i=g[0]: self._abrir(i))
+            corto = ancho - tema.px(60)
+            ui.etiqueta(fila, g[18] or g[1], font=(tema.FUENTE, 10, "bold"), fg=tema.TINTA if g[9] else tema.GRIS,
+                        wraplength=corto, justify="left").pack(anchor="w")
+            ui.ayuda(fila, " · ".join(str(p) for p in ("" if g[9] else "Inactivo", g[1] if g[18] else "", g[3], g[5], g[6]) if p),
+                     wraplength=corto).pack(anchor="w")
+        if len(grupos) > 12:
+            ui.ayuda(m, f"Y {len(grupos) - 12} más.").pack(fill="x")
+        if not grupos:
+            ui.ayuda(m, "Ningún grupo lo usa todavía.", wraplength=ancho).pack(fill="x")
+
+
+class CentrosView(CatalogoDeGrupos):
+    titulo, texto = "Sedes", "Los lugares donde imparte clases"
+    nuevo, singular = "Nueva sede", "sede"
+    columnas = [("sede", "Sede", 220, "w"), ("inst", "Institución", 220, "w"), ("cuaderno", "Cuaderno Docente", 130, "w"),
+                ("grupos", "Grupos", 65, "center")]
+    k_grupo = 15
+    opcionales = ("cuaderno",)
+
+    def registros(self):
         return database.obtener_todos_centros()
 
     def valores(self, f):
-        return f[1], f[2] or "", "Sí" if f[8] else ""
+        return f[1], f[2] or "", "Sí" if f[8] else "", self._activos(f) or "—"
+
+    def resumen(self, f):
+        return " · ".join(p for p in (f[2], "Genera Cuaderno Docente" if f[8] else "") if p)
 
     def campos(self, f):
         return [("nombre", "Sede *", "texto", f and f[1], "Ej. CI Nicaragua"),
@@ -228,19 +337,23 @@ class CentrosView(CatalogoView):
         (database.activar_centro if activo else database.desactivar_centro)(id_reg, self.usuario_id)
 
 
-class AniosLectivosView(CatalogoView):
+class AniosLectivosView(CatalogoDeGrupos):
     titulo, texto = "Años lectivos", "El año marcado como actual es el que está en curso"
     nuevo, singular = "Nuevo año", "año lectivo"
-    columnas = [("anio", "Año", 120, "w"), ("vigencia", "Vigencia", 160, "w")]
+    columnas = [("anio", "Año", 120, "w"), ("vigencia", "Vigencia", 160, "w"), ("grupos", "Grupos", 65, "center")]
+    k_grupo = 16
 
     def acciones(self):
         return [("Marcar como actual", self.marcar_actual)]
 
-    def datos(self):
-        return database.obtener_todos_anios()
+    def registros(self):
+        return sorted(database.obtener_todos_anios(), key=lambda f: str(f[1]), reverse=True)
 
     def valores(self, f):
-        return f[1], "★ Actual" if f[2] else ""
+        return f[1], "★ Actual" if f[2] else "", self._activos(f) or "—"
+
+    def resumen(self, f):
+        return "Es el año actual" if f[2] else ""
 
     def campos(self, f):
         return [("anio", "Año *", "texto", f and str(f[1]), f"Cuatro cifras. Ej. {date.today().year}")]
@@ -257,6 +370,9 @@ class AniosLectivosView(CatalogoView):
             database.actualizar_anio(id_reg, d["anio"], self.usuario_id)
         else:
             database.insertar_anio(d["anio"], self.usuario_id)
+            anios = database.obtener_todos_anios()
+            if len(anios) == 1:  # El primero es el que está en curso
+                database.establecer_anio_actual(anios[0][0], self.usuario_id)
 
     def poner_estado(self, id_reg, activo):
         (database.activar_anio if activo else database.desactivar_anio)(id_reg, self.usuario_id)
@@ -274,16 +390,21 @@ class AniosLectivosView(CatalogoView):
         ui.avisar(self, f"{fila[1]} es el año actual")
 
 
-class AsignaturasView(CatalogoView):
+class AsignaturasView(CatalogoDeGrupos):
     titulo, texto = "Asignaturas", "Los cursos o módulos que imparte"
     nuevo, singular = "Nueva asignatura", "asignatura"
-    columnas = [("nombre", "Asignatura", 320, "w"), ("codigo", "Código", 120, "w")]
+    columnas = [("nombre", "Asignatura", 320, "w"), ("codigo", "Código", 120, "w"),
+                ("grupos", "Grupos", 65, "center")]
+    k_grupo = 14
 
-    def datos(self):
+    def registros(self):
         return database.obtener_todas_asignaturas()
 
     def valores(self, f):
-        return f[1], f[2]
+        return f[1], f[2], self._activos(f) or "—"
+
+    def resumen(self, f):
+        return f"Código {f[2]}"
 
     def campos(self, f):
         return [("nombre", "Nombre *", "texto", f and f[1], "Se guarda en mayúsculas"),
@@ -321,17 +442,31 @@ def leer_hora(texto):
     return h * 60 + minuto, f"{(h % 12) or 12:02d}:{minuto:02d} {'PM' if h >= 12 else 'AM'}"
 
 
-class TurnosView(CatalogoView):
+class TurnosView(CatalogoDeGrupos):
     titulo, texto = "Turnos", "Los horarios en que imparte clases"
     nuevo, singular = "Nuevo turno", "turno"
-    columnas = [("nombre", "Turno", 240, "w"), ("inicio", "Empieza", 120, "w"), ("fin", "Termina", 120, "w")]
+    columnas = [("nombre", "Turno", 240, "w"), ("inicio", "Empieza", 100, "w"), ("fin", "Termina", 100, "w"),
+                ("dura", "Duración", 100, "w"), ("grupos", "Grupos", 65, "center")]
+    k_grupo = 17
+    opcionales = ("dura",)
     k_estado = 4
 
-    def datos(self):
-        return database.obtener_todos_turnos()
+    def registros(self):
+        return sorted(database.obtener_todos_turnos(), key=lambda f: (leer_hora(f[2] or "") or (0,))[0])
+
+    @staticmethod
+    def duracion(f):
+        inicio, fin = leer_hora(f[2] or ""), leer_hora(f[3] or "")
+        if not inicio or not fin or fin[0] <= inicio[0]:
+            return ""
+        h, minutos = divmod(fin[0] - inicio[0], 60)
+        return " ".join(p for p in (f"{h} h" if h else "", f"{minutos} min" if minutos else "") if p)
 
     def valores(self, f):
-        return f[1], f[2], f[3]
+        return f[1], f[2], f[3], self.duracion(f), self._activos(f) or "—"
+
+    def resumen(self, f):
+        return f"De {f[2]} a {f[3]}" + (f" · {self.duracion(f)}" if self.duracion(f) else "")
 
     def campos(self, f):
         return [("nombre", "Nombre *", "texto", f and f[1], "Ej. NOCTURNO. Se guarda en mayúsculas"),

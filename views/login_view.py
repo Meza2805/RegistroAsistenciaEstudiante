@@ -5,7 +5,7 @@ from tkinter import messagebox
 
 import database
 from views import tema, ui
-from views.usuarios_view import REQUISITOS, UsuariosView
+from views.usuarios_view import REQUISITOS, validar_clave
 
 
 def portada(ventana, texto):
@@ -124,7 +124,7 @@ class CambioPasswordObligatorio(ui.Dialogo):
 
     def _guardar(self):
         nueva, confirma = self.ent_nueva.get(), self.ent_confirma.get()
-        error = UsuariosView._validar_password(nueva)
+        error = validar_clave(nueva)
         if not error and nueva != confirma:
             error = "Las contraseñas no coinciden."
         if not error and nueva == self.password_actual:

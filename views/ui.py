@@ -691,6 +691,7 @@ class SeccionesView(tk.Frame):
     """Menú lateral con las secciones que el rol puede ver y, a la derecha, la sección elegida."""
     titulo = ""
     SECCIONES = []  # texto, clave, vista, módulo de permisos (None = todos)
+    APARTADOS = {}  # {clave: título del bloque del menú}. Sin él, un solo bloque con self.titulo
 
     def __init__(self, parent, usuario_id):
         super().__init__(parent, bg=tema.FONDO)
@@ -699,9 +700,11 @@ class SeccionesView(tk.Frame):
 
         menu = tk.Frame(self, bg="white", highlightbackground=tema.BORDE, highlightthickness=1)
         menu.pack(side="left", fill="y")
-        etiqueta(menu, self.titulo, fg=tema.GRIS).pack(fill="x", padx=20, pady=(18, 10))
-        self.buttons = {}
+        self.buttons, bloque = {}, None
         for texto, clave_s, _, _ in self.menu_options:
+            if self.APARTADOS.get(clave_s, self.titulo) != bloque:
+                bloque = self.APARTADOS.get(clave_s, self.titulo)
+                etiqueta(menu, bloque, fg=tema.GRIS).pack(fill="x", padx=20, pady=(18, 8))
             b = tk.Button(menu, text=texto, font=(tema.FUENTE, 10), relief="flat", bd=0, anchor="w", padx=20, pady=10,
                           width=20, cursor="hand2", activebackground=tema.ELEGIDO,
                           command=lambda c=clave_s: self.mostrar(c))

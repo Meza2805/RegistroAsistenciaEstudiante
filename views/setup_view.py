@@ -5,7 +5,7 @@ import tkinter as tk
 import database
 from views import tema, ui
 from views.login_view import centrar, portada
-from views.usuarios_view import REQUISITOS, UsuariosView
+from views.usuarios_view import REQUISITOS, validar_clave
 
 
 class SetupView(tk.Toplevel):
@@ -66,7 +66,7 @@ class SetupView(tk.Toplevel):
             error = "El correo electrónico no es válido."
         elif v["password"] != v["confirma"]:
             error = "Las contraseñas no coinciden."
-        error = error or UsuariosView._validar_password(v["password"])
+        error = error or validar_clave(v["password"])
         if not error and not database.crear_usuario_inicial(v["username"], v["password"], v["email"] or None,
                                                             v["nombre"], v["apellido"] or None):
             error = "No se pudo crear el administrador."

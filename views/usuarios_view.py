@@ -1,20 +1,31 @@
+"""Usuarios del programa, con lo que puede hacer cada uno, y la cuenta de quien inició sesión."""
 import re
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 
 import database
 from views import tema, ui
 from views.catalogos_view import CatalogoView
-from views.permisos import tiene_permiso, verificar_permiso
+from views.permisos import MODULOS, verificar_permiso
 
+REGLAS_CLAVE = [("8 caracteres o más", r".{8}"), ("Una mayúscula", r"[A-Z]"), ("Una minúscula", r"[a-z]"),
+                ("Un número", r"\d"), ("Un símbolo, como # o !", r"[!@#$%^&*()_+\-=\[\]{};:'\",.<>?/\\|`~]")]
 REQUISITOS = "Mínimo 8 caracteres, con mayúscula, minúscula, número y un carácter especial."
 
 
-class ListaUsuarios(CatalogoView):
+def validar_clave(clave):
+    """Lo que le falta a una contraseña nueva, o None si cumple."""
+    falta = [texto for texto, regla in REGLAS_CLAVE if not re.search(regla, clave)]
+    return "A la contraseña le falta: " + ", ".join(t[0].lower() + t[1:] for t in falta) + "." if falta else None
+
+
+class UsuariosView(CatalogoView):
+    titulo, texto = "Usuarios", "Quiénes pueden entrar a SPAE"
     nuevo, singular = "Nuevo usuario", "usuario"
     modulo = "usuarios"
-    columnas = [("usuario", "Usuario", 140, "w"), ("nombre", "Nombre", 220, "w"), ("email", "Correo", 220, "w"),
-                ("rol", "Rol", 120, "w"), ("creado", "Creado", 100, "w")]
+    columnas = [("usuario", "Usuario", 140, "w"), ("nombre", "Nombre", 220, "w"), ("rol", "Rol", 120, "w")]
+    ancho_panel = 290
+    elegir_primero = True
     k_estado = 5
     auditable = False
     estados = "Activo", "Bloqueado"
@@ -33,7 +44,25 @@ class ListaUsuarios(CatalogoView):
 
     def valores(self, f):
         nombre = " ".join(p for p in f[3:5] if p) + ("  (usted)" if f[0] == self.usuario_id else "")
-        return f[1], nombre, f[2] or "", f[8] or "Sin rol", ui.fecha_corta(f[6])
+        return f[1], nombre, f[8] or "Sin rol"
+
+    def detalle(self, m, f, ancho):
+        ui.etiqueta(m, " ".join(p for p in f[3:5] if p) or f[1], font=(tema.FUENTE, 14, "bold"), wraplength=ancho,
+                    justify="left").pack(fill="x")
+        ui.ayuda(m, " · ".join(p for p in (f[8] or "Sin rol", "" if f[5] else "Bloqueado") if p)).pack(fill="x")
+        for titulo, valor in (("USUARIO", f[1]), ("CORREO", f[2] or "Sin registrar"), ("DESDE", ui.fecha_corta(f[6]))):
+            self._titulo(m, titulo)
+            ui.etiqueta(m, valor, font=(tema.FUENTE, 10), wraplength=ancho, justify="left").pack(fill="x")
+        self._titulo(m, "QUÉ PUEDE HACER")
+        permisos = database.obtener_permisos_usuario(f[0])
+        for modulo, nombre in MODULOS.items():
+            p = permisos[modulo]
+            texto = ("Todo" if all(p.values()) else "Ver y editar" if p["ver"] and p["editar"] else
+                     "Ver y desactivar" if p["ver"] and p["eliminar"] else "Solo ver" if p["ver"] else "Sin acceso")
+            fila = tk.Frame(m, bg="white")
+            fila.pack(fill="x", pady=1)
+            ui.ayuda(fila, nombre, fg=tema.TINTA if p["ver"] else tema.GRIS).pack(side="left")
+            ui.ayuda(fila, texto).pack(side="right")
 
     def puede_cambiar(self, id_reg):
         """Solo un 'Creador' puede modificar, restablecer o bloquear a otro 'Creador'."""
@@ -68,7 +97,7 @@ class ListaUsuarios(CatalogoView):
             return f"El usuario «{d['usuario']}» ya está en uso."
         if database.verificar_email_duplicado(d["email"], excluir_id=id_reg):
             return f"El correo «{d['email']}» ya está registrado."
-        return UsuariosView._validar_password(d["clave"]) if not id_reg else None
+        return validar_clave(d["clave"]) if not id_reg else None
 
     def guardar(self, d, id_reg):
         datos = d["email"], d["nombre"], d["apellido"], self._roles[d["rol"]], self.usuario_id
@@ -90,7 +119,7 @@ class ListaUsuarios(CatalogoView):
         if id_u is None or not verificar_permiso(self.usuario_id, "usuarios", "editar") or not self.puede_cambiar(id_u):
             return
         if id_u == self.usuario_id:
-            messagebox.showwarning("Atención", "Cambie su propia contraseña en la pestaña «Mi cuenta».")
+            messagebox.showwarning("Atención", "Cambie su propia contraseña en «Mi cuenta».")
             return
         usuario = self._filas[id_u][1]
         if messagebox.askyesno("Restablecer contraseña", f"¿Crear una contraseña temporal para «{usuario}»?\n\n"
@@ -98,41 +127,65 @@ class ListaUsuarios(CatalogoView):
             VentanaPasswordTemporal(self, usuario, database.resetear_password(id_u, self.usuario_id))
 
 
-class UsuariosView(tk.Frame):
+class MiCuentaView(tk.Frame):
     def __init__(self, parent, usuario_id):
         super().__init__(parent, bg=tema.FONDO)
         self.usuario_id = usuario_id
-        ui.cabecera(self, "Usuarios y mi cuenta", f"Su rol: {database.obtener_rol_usuario(usuario_id)}")
-        self.notebook = ttk.Notebook(self)
-        self.notebook.pack(expand=True, fill="both", padx=20, pady=(0, 20))
-        # La lista de usuarios requiere permiso; "Mi cuenta" está disponible para todos
-        if tiene_permiso(usuario_id, "usuarios", "ver"):
-            self.tab_usuarios = ListaUsuarios(self.notebook, usuario_id)
-            self.notebook.add(self.tab_usuarios, text="Usuarios")
-        self.tab_mi_cuenta = tk.Frame(self.notebook, bg="white")
-        self.notebook.add(self.tab_mi_cuenta, text="Mi cuenta")
-        self._construir_mi_cuenta()
+        ui.cabecera(self, "Mi cuenta", "Sus datos y su contraseña")
+        cuerpo = tk.Frame(self, bg=tema.FONDO)
+        cuerpo.pack(fill="x", padx=20)
+        self._construir_datos(cuerpo).pack(side="left", fill="y")
+        self._construir_clave(cuerpo).pack(side="left", fill="both", expand=True, padx=(14, 0))
 
-    def ir_a_mi_cuenta(self):
-        self.notebook.select(self.tab_mi_cuenta)
+    def _construir_datos(self, parent):
+        t = ui.tarjeta(parent, padx=24, pady=20)
+        u = next(r for r in database.obtener_todos_usuarios() if r[0] == self.usuario_id)
+        self.username = u[1]
+        nombre = " ".join(p for p in u[3:5] if p) or u[1]
+        tk.Label(t, text="".join(p[0] for p in nombre.split()[:2]).upper(), bg=tema.PRIMARIO, fg="white", width=3, pady=8,
+                 font=(tema.FUENTE, 20, "bold")).pack(anchor="w")
+        ui.etiqueta(t, nombre, font=(tema.FUENTE, 14, "bold"), wraplength=tema.px(230), justify="left").pack(
+            anchor="w", pady=(12, 0))
+        for titulo, valor in (("ROL", u[8] or "Sin rol"), ("USUARIO", u[1]), ("CORREO", u[2] or "Sin registrar")):
+            ui.etiqueta(t, titulo, font=(tema.FUENTE, 8, "bold"), fg=tema.GRIS).pack(anchor="w", pady=(14, 2))
+            ui.etiqueta(t, valor, font=(tema.FUENTE, 10), wraplength=tema.px(230), justify="left").pack(anchor="w")
+        tk.Frame(t, bg="white", width=tema.px(230)).pack()
+        return t
 
-    def _construir_mi_cuenta(self):
-        f = tk.Frame(self.tab_mi_cuenta, bg="white", padx=30, pady=24)
-        f.pack(anchor="w")
-        tk.Label(f, text="Cambiar mi contraseña", bg="white", fg=tema.TINTA,
-                 font=(tema.FUENTE, 13, "bold")).pack(anchor="w", pady=(0, 14))
+    def _construir_clave(self, parent):
+        t = ui.tarjeta(parent, padx=24, pady=20)
+        ui.etiqueta(t, "Cambiar mi contraseña", font=(tema.FUENTE, 13, "bold")).pack(anchor="w", pady=(0, 14))
+        cuerpo = tk.Frame(t, bg="white")
+        cuerpo.pack(fill="x")
+        f = tk.Frame(cuerpo, bg="white")
+        f.pack(side="left", anchor="n")
         self.claves = []
-        for texto, nota in (("Contraseña actual", ""), ("Nueva contraseña", REQUISITOS),
-                            ("Repita la nueva contraseña", "")):
+        for texto in ("Contraseña actual", "Nueva contraseña", "Repita la nueva contraseña"):
             ui.etiqueta(f, texto).pack(fill="x", pady=(0, 3))
-            marco, ent = ui.clave(f, width=38)
-            marco.pack(fill="x", pady=(0, 0 if nota else 14))
-            if nota:
-                ui.ayuda(f, nota, wraplength=380).pack(fill="x", pady=(2, 14))
+            marco, ent = ui.clave(f, width=30)
+            marco.pack(fill="x", pady=(0, 14))
+            ent.bind("<KeyRelease>", lambda e: self._pintar_reglas())
+            ent.bind("<Return>", lambda e: self._cambiar_password())
             self.claves.append(ent)
-        self.lbl_error = tk.Label(f, bg="white", fg=tema.PELIGRO, font=(tema.FUENTE, 10), anchor="w")
+        lista = tk.Frame(cuerpo, bg="white")
+        lista.pack(side="left", anchor="n", padx=(28, 0))
+        ui.etiqueta(lista, "La nueva debe tener").pack(anchor="w", pady=(0, 6))
+        self.reglas = [ui.ayuda(lista, "") for _ in range(len(REGLAS_CLAVE) + 1)]
+        for lbl in self.reglas:
+            lbl.pack(anchor="w", pady=2)
+        self.lbl_error = tk.Label(t, bg="white", fg=tema.PELIGRO, font=(tema.FUENTE, 10), anchor="w", justify="left",
+                                  wraplength=tema.px(480))
         self.lbl_error.pack(fill="x")
-        ui.Boton(f, "Cambiar contraseña", self._cambiar_password, "exito").pack(anchor="w", pady=(8, 0))
+        ui.Boton(t, "Cambiar contraseña", self._cambiar_password, "exito").pack(anchor="w", pady=(8, 0))
+        self._pintar_reglas()
+        return t
+
+    def _pintar_reglas(self):
+        """Marca lo que ya cumple mientras se escribe."""
+        nueva, repetida = self.claves[1].get(), self.claves[2].get()
+        estados = [(t, bool(re.search(regla, nueva))) for t, regla in REGLAS_CLAVE]
+        for lbl, (texto, si) in zip(self.reglas, estados + [("Repetida igual", bool(nueva) and nueva == repetida)]):
+            lbl.config(text=("✔  " if si else "○  ") + texto, fg=tema.EXITO if si else tema.GRIS)
 
     def _cambiar_password(self):
         actual, nueva, confirma = (e.get() for e in self.claves)
@@ -140,14 +193,13 @@ class UsuariosView(tk.Frame):
         if not error:
             # Verificar la contraseña actual cuenta para el límite de intentos fallidos
             try:
-                valida = database.login_usuario(
-                    next(r[1] for r in database.obtener_todos_usuarios() if r[0] == self.usuario_id), actual)
+                valida = database.login_usuario(self.username, actual)
             except database.CuentaBloqueada as e:
                 messagebox.showerror("Cuenta Bloqueada", "Demasiados intentos fallidos.\n"
                                      f"Intente de nuevo en {e.minutos} minuto(s).")
                 return
             error = ("La contraseña actual es incorrecta." if not valida else
-                     self._validar_password(nueva) or
+                     validar_clave(nueva) or
                      ("Las contraseñas nuevas no coinciden." if nueva != confirma else
                       "La nueva contraseña debe ser diferente a la actual." if nueva == actual else None))
         self.lbl_error.config(text=error or "")
@@ -156,21 +208,8 @@ class UsuariosView(tk.Frame):
         database.cambiar_password(self.usuario_id, nueva)
         for e in self.claves:
             e.delete(0, tk.END)
+        self._pintar_reglas()
         ui.avisar(self, "Contraseña cambiada")
-
-    @staticmethod
-    def _validar_password(pwd):
-        if len(pwd) < 8:
-            return "La contraseña debe tener al menos 8 caracteres."
-        if not re.search(r'[A-Z]', pwd):
-            return "Debe incluir al menos una letra mayúscula."
-        if not re.search(r'[a-z]', pwd):
-            return "Debe incluir al menos una letra minúscula."
-        if not re.search(r'\d', pwd):
-            return "Debe incluir al menos un número."
-        if not re.search(r'[!@#$%^&*()_+\-=\[\]{};:\'",.<>?/\\|`~]', pwd):
-            return "Debe incluir al menos un carácter especial."
-        return None
 
 
 class VentanaPasswordTemporal(ui.Dialogo):

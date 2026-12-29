@@ -87,6 +87,42 @@ def obtener_conexion():
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
+def copiar_base(ruta):
+    """Guarda en ruta una copia completa de la base, aunque esté en uso, y anota la fecha."""
+    if os.path.abspath(ruta) == os.path.abspath(DB_NAME):
+        raise ValueError("Ese es el archivo que usa SPAE. Elija otra carpeta u otro nombre.")
+    parcial = ruta + ".parcial"  # Una copia a medias nunca reemplaza a una buena
+    try:
+        origen, destino = obtener_conexion(), sqlite3.connect(parcial)
+        try:
+            origen.backup(destino)
+            if destino.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("La copia no quedó completa.")
+        finally:
+            destino.close()
+            origen.close()
+        os.replace(parcial, ruta)
+    finally:
+        if os.path.exists(parcial):
+            os.remove(parcial)
+    with open(_ruta_ultima_copia(), "w", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\n{ruta}\n")
+
+
+def _ruta_ultima_copia():
+    return os.path.join(os.path.dirname(DB_NAME), "ultima_copia.txt")
+
+
+def ultima_copia():
+    """(fecha y hora, ruta) de la última copia hecha con copiar_base, o None."""
+    try:
+        with open(_ruta_ultima_copia(), encoding="utf-8") as f:
+            cuando, ruta = f.read().splitlines()[:2]
+        return datetime.strptime(cuando, "%Y-%m-%d %H:%M:%S"), ruta
+    except (OSError, ValueError):
+        return None
+
+
 _SQL_GRUPOS = '''CREATE TABLE IF NOT EXISTS {tabla} (
     id_grupo INTEGER PRIMARY KEY AUTOINCREMENT,
     id_asignatura INTEGER NOT NULL,

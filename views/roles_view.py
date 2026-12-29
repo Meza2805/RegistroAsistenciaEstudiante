@@ -4,10 +4,8 @@ from tkinter import messagebox
 import database
 from views import tema, ui
 from views.catalogos_view import CatalogoView
-from views.permisos import verificar_permiso
+from views.permisos import MODULOS, verificar_permiso
 
-MODULOS = {"asistencia": "Asistencia", "grupos": "Grupos", "estudiantes": "Estudiantes",
-           "configuracion": "Configuración", "usuarios": "Usuarios", "roles": "Roles"}
 ACCIONES = {"ver": "Ver", "editar": "Crear y editar", "eliminar": "Desactivar o eliminar"}
 ROLES_PROTEGIDOS = {"Docente", "Admin", "Creador"}
 
@@ -96,7 +94,7 @@ class RolesView(tk.Frame):
                      width=14).grid(row=4 + i * 2, column=0, sticky="w", pady=5)
             for k, accion in enumerate(ACCIONES, 1):
                 var = self.vars[modulo, accion] = tk.BooleanVar(self)
-                ui.casilla(f, "", var, command=self._cambio).grid(row=4 + i * 2, column=k)
+                ui.casilla(f, "", var, command=lambda m=modulo, a=accion: self._marcada(m, a)).grid(row=4 + i * 2, column=k)
         pie = tk.Frame(f, bg="white")
         pie.grid(row=99, column=0, columnspan=4, sticky="ew", pady=(16, 0))
         self.btn_guardar = ui.Boton(pie, "Guardar permisos", self.guardar, "exito")
@@ -110,6 +108,15 @@ class RolesView(tk.Frame):
     def _marcar(self, valor):
         for v in self.vars.values():
             v.set(valor)
+        self._cambio()
+
+    def _marcada(self, modulo, accion):
+        """Sin «Ver» lo demás no sirve: van juntos."""
+        if accion == "ver" and not self.vars[modulo, "ver"].get():
+            for a in ACCIONES:
+                self.vars[modulo, a].set(False)
+        elif self.vars[modulo, accion].get():
+            self.vars[modulo, "ver"].set(True)
         self._cambio()
 
     def _cambio(self):
@@ -150,6 +157,11 @@ class RolesView(tk.Frame):
         if not verificar_permiso(self.usuario_id, "roles", "editar"):
             return False
         nombre = self.lista._filas[self.id_rol][1]
+        if self.id_rol == database.obtener_rol_id_usuario(self.usuario_id) and \
+                not (self.vars["roles", "ver"].get() and self.vars["roles", "editar"].get()):
+            messagebox.showerror("No se puede guardar", "Es su propio rol: sin permiso para ver y editar Roles, no podría "
+                                 "volver a entrar aquí para corregirlo.")
+            return False
         if nombre in ROLES_PROTEGIDOS and not messagebox.askyesno(
                 "Rol del sistema", f"«{nombre}» es un rol del sistema.\n\n¿Seguro que desea cambiar sus permisos?"):
             return False

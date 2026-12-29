@@ -7,7 +7,6 @@ from views import ficha_estudiante as ficha
 from views import tema, ui
 from views.carnets_view import CarnetsView
 from views.catalogos_view import CatalogoView
-from views.permisos import tiene_permiso
 
 
 class ListaEstudiantes(CatalogoView):
@@ -19,19 +18,14 @@ class ListaEstudiantes(CatalogoView):
     opcionales = "sexo", "tel"
     minimo_larga = 190
     k_estado = 5
-    col_estado = auditable = False  # Van en la ficha
+    col_estado = False  # Va en la ficha
     al_desactivar = "Deja de ofrecerse para inscribirlo en grupos. Su asistencia y sus notas se conservan."
     FILTROS = [("todos", "Todos"), ("libres", "Sin grupo"), ("inactivos", "Inactivos"), ("sexo", "Sin sexo"),
                ("tel", "Sin teléfono")]
     avisos = "sexo", "tel"
     ancho_panel = 290
+    sin_elegir = "Elija un estudiante para ver\nsus datos, carnets y grupos."
     ayuda_buscar = "Nombre, cédula o teléfono…"
-
-    def __init__(self, parent, usuario_id):
-        self._edita = tiene_permiso(usuario_id, "estudiantes", "editar")
-        self._ve_grupos = tiene_permiso(usuario_id, "grupos", "ver")
-        self._ve_autor = database.obtener_rol_usuario(usuario_id) == "Creador"
-        super().__init__(parent, usuario_id)
 
     # --- lista ---
     def datos(self):
@@ -69,16 +63,7 @@ class ListaEstudiantes(CatalogoView):
         (database.activar_estudiante if activo else database.desactivar_estudiante)(id_reg, self.usuario_id)
 
     # --- ficha ---
-    def detalle(self, f):
-        for w in self.panel.winfo_children():
-            w.destroy()
-        if not f:
-            tk.Label(self.panel, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 10), justify="center",
-                     text="Elija un estudiante para ver\nsus datos, carnets y grupos." if self._filas else "").pack(expand=True)
-            return
-        m = tk.Frame(ui.desplazable(self.panel), bg="white", padx=18, pady=16)
-        m.pack(fill="both", expand=True)
-        ancho = tema.px(self.ancho_panel - 60)
+    def detalle(self, m, f, ancho):
         ui.etiqueta(m, f"{f[2]} {f[3]}", font=(tema.FUENTE, 14, "bold"), wraplength=ancho, justify="left").pack(fill="x")
         ui.ayuda(m, " · ".join(p for p in (ui.cedula(f[1]), next(k for k, v in ficha.SEXOS.items() if v == f[11])
                                            if f[11] else "", "" if f[5] else "Inactivo") if p)).pack(fill="x")
@@ -110,11 +95,6 @@ class ListaEstudiantes(CatalogoView):
             if not inscripciones:
                 ui.ayuda(m, "Todavía no está en ningún grupo. Inscríbalo en Grupos → Inscripciones.",
                          wraplength=ancho).pack(fill="x")
-        if self._ve_autor:
-            for texto, k in (("Registrado", 6), ("Modificado", 8)):
-                if f[k]:
-                    ui.ayuda(m, f"{texto}: " + " · ".join(p for p in (ui.fecha_corta(f[k]), f[k + 1]) if p)).pack(
-                        fill="x", pady=(16 if k == 6 else 0, 0))
 
     def _grupo(self, m, i, asistencia, ancho):
         fila = self._fila(m, "Abrir" if getattr(self.master.master, "ir_a", None) else "", lambda: self._abrir(i[1]))
@@ -132,25 +112,6 @@ class ListaEstudiantes(CatalogoView):
                                fill="#a9b4bd" if estado else tema.PRIMARIO)
             ui.ayuda(fila, f"Asistió a {asistio} de {clases} clases").pack(anchor="w")
 
-    @staticmethod
-    def _titulo(m, texto):
-        ui.etiqueta(m, texto, font=(tema.FUENTE, 8, "bold"), fg=tema.GRIS).pack(fill="x", pady=(16, 4))
-
-    @staticmethod
-    def _enlace(m, texto, comando):
-        return tk.Button(m, text=texto, command=comando, bg="white", fg=tema.PRIMARIO, activebackground="white", relief="flat",
-                         bd=0, padx=0, font=(tema.FUENTE, 9, "bold"), cursor="hand2")
-
-    def _fila(self, m, accion, comando):
-        """Renglón con su acción a la derecha. Devuelve el marco de la izquierda."""
-        fila = tk.Frame(m, bg="white")
-        fila.pack(fill="x", pady=(0, 10))
-        if accion:
-            self._enlace(fila, accion, comando).pack(side="right", anchor="n")
-        izq = tk.Frame(fila, bg="white")
-        izq.pack(side="left", fill="x", expand=True)
-        return izq
-
     def _copiar(self, telefono):
         self.clipboard_clear()
         self.clipboard_append(telefono)
@@ -158,12 +119,8 @@ class ListaEstudiantes(CatalogoView):
 
     def _carnet(self, id_est, id_centro=None):
         if ficha.pedir_carnet(self, id_est, id_centro, cambiar=id_centro is not None):
-            self.detalle(self._filas[id_est])
+            self._ficha(self._filas[id_est])
             ui.avisar(self, "Carnet guardado")
-
-    def _abrir(self, id_grupo):
-        ui.Sesion.grupo = id_grupo
-        self.master.master.ir_a("groups", 1)
 
 
 class EstudiantesView(ui.SeccionesView):

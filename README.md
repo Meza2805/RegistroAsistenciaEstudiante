@@ -109,8 +109,9 @@ Descargue la versión nueva (`git pull` o un ZIP nuevo) y vuelva a ejecutar el i
 | Linux | `~/.local/share/spae/app` | `~/.local/share/spae/asistencia_escolar.db` |
 | Windows | `%LOCALAPPDATA%\SPAE\app` | `%APPDATA%\spae\asistencia_escolar.db` |
 
-> 💡 **Respaldo:** para no perder información, copie periódicamente el archivo `asistencia_escolar.db`
-> (con SPAE cerrado) a una memoria USB o a la nube. Para restaurarlo, vuelva a copiarlo en la misma ruta.
+> 💡 **Respaldo:** el Creador puede guardar una copia en una memoria USB o en la nube desde
+> **Configuración → Copia de seguridad**, sin cerrar el programa. Para restaurarla, cierre SPAE y ponga la copia en
+> la ruta de arriba con el nombre `asistencia_escolar.db`. Contiene datos personales: guárdela en un lugar seguro.
 
 ### ▶️ Ejecutar sin instalar (desarrollo)
 
@@ -171,6 +172,7 @@ RegistroAsistenciaEstudiante/
     ├── permisos.py          # Verificación de permisos por rol
     ├── configuracion_view.py # Menú de Configuración
     ├── catalogos_view.py    # Sedes, años lectivos, asignaturas y turnos
+    ├── copia_view.py        # Copia de seguridad de la base
     ├── roles_view.py        # Roles y permisos
     ├── usuarios_view.py     # Usuarios y cuenta propia
     ├── home_view.py         # Inicio: qué toca hoy y cómo va cada grupo, o primeros pasos

@@ -131,7 +131,7 @@ for key in ["config", "estudiantes", "groups", "asistencia", "home"]:
             for _, sub, _, _ in cfg.menu_options:
                 cfg.mostrar(sub)
                 pump()
-            check("Configuración: 6 secciones", len(cfg.menu_options) == 6)
+            check("Configuración: 8 secciones", len(cfg.menu_options) == 8)
         if key == "estudiantes":
             ev = app.content_area.winfo_children()[0]
             ev.mostrar("carnets")
@@ -694,6 +694,40 @@ messagebox.askyesnocancel = lambda *a, **k: False
 app.switch_tab("home")
 check("descartar los permisos cambiados no los guarda", db.obtener_permisos_rol(roles["Docente"]) == antes)
 messagebox.askyesnocancel = responder
+app.switch_tab("config")
+cfg = app.content_area.winfo_children()[0]
+rv = cfg.mostrar("roles")
+pump()
+rv.lista.tabla.elegir(roles["Docente"])
+pump()
+rv.vars["usuarios", "editar"].set(True)
+rv._marcada("usuarios", "editar")
+check("dar permiso para editar da también el de ver", rv.vars["usuarios", "ver"].get())
+rv.vars["usuarios", "ver"].set(False)
+rv._marcada("usuarios", "ver")
+check("quitar el de ver quita los demás", not rv.vars["usuarios", "editar"].get())
+rv.lista.tabla.elegir(roles["Creador"])
+pump()
+rv.vars["roles", "editar"].set(False)
+check("nadie se quita a sí mismo el acceso a Roles", not rv.guardar() and ultimo()[1] == "No se puede guardar", ultimo())
+rv._mostrar_rol(roles["Creador"])
+sec = cfg.mostrar("centros")
+pump()
+sec.tabla.elegir(next(r[15] for r in db.obtener_todos_grupos() if r[0] == g))
+pump()
+check("la ficha de la sede muestra sus grupos", "Abrir" in textos(sec.panel), textos(sec.panel))
+check("al desactivar avisa de los grupos que la usan", "sigue" in sec.aviso_estado(sec._filas[sec.tabla.id()]))
+copia = cfg.mostrar("copia")
+destino = os.path.join(os.path.dirname(db.DB_NAME), "copia.db")
+filedialog.asksaveasfilename = lambda **kw: destino
+copia.copiar()
+otra = db.sqlite3.connect(destino)
+iguales = otra.execute("SELECT COUNT(*) FROM Estudiantes").fetchone()[0] == len(db.obtener_todos_estudiantes())
+otra.close()
+check("la copia de seguridad tiene todos los datos", iguales and db.ultima_copia()[1] == destino, ultimo())
+filedialog.asksaveasfilename = lambda **kw: db.DB_NAME
+copia.copiar()
+check("no deja copiar sobre la base en uso", ultimo()[0] == "error" and db.obtener_todos_estudiantes(), ultimo())
 
 print("8. Usuario Docente: cambio obligatorio y permisos")
 roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
@@ -724,10 +758,21 @@ check("entra tras cambiar contraseña", not toplevels(LoginView) and app.usuario
 app.switch_tab("config")
 pump()
 cfg = app.content_area.winfo_children()[0]
-check("Docente en Configuración solo ve Usuarios (Mi Cuenta)", [o[1] for o in cfg.menu_options] == ["usuarios"],
+check("Docente en Configuración solo ve Mi cuenta", [o[1] for o in cfg.menu_options] == ["cuenta"],
       [o[1] for o in cfg.menu_options])
-uv = cfg.area.winfo_children()[0]
-check("Docente no ve la lista de usuarios", len(uv.notebook.tabs()) == 1)
+mc = cfg.area.winfo_children()[0]
+for ent, texto in zip(mc.claves, ("Docente#2026", "corta", "corta")):
+    ent.insert(0, texto)
+mc._pintar_reglas()
+check("Mi cuenta marca lo que ya cumple la contraseña", [r["text"][0] for r in mc.reglas] == list("○○✔○○✔"),
+      [r["text"] for r in mc.reglas])
+mc._cambiar_password()
+check("Mi cuenta dice lo que le falta", "una mayúscula" in mc.lbl_error["text"], mc.lbl_error["text"])
+for ent in mc.claves[1:]:
+    ent.delete(0, tk.END)
+    ent.insert(0, "Nueva#2027")
+mc._cambiar_password()
+check("Mi cuenta cambia la contraseña", mc.lbl_error["text"] == "" and db.login_usuario("docente", "Nueva#2027"))
 gv = vista_grupos(0)
 gv.tab_grupos.crear()
 pump()
