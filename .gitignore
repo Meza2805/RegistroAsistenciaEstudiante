@@ -23,3 +23,6 @@ venv/
 ~$*
 # ...excepto la plantilla oficial del Cuaderno Docente (sin datos personales)
 !plantillas/*.xlsx
+
+# Instalador generado (empaquetar/construir.py)
+dist/

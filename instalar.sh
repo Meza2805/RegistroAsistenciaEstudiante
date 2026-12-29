@@ -25,7 +25,7 @@ fi
 # 2. Copiar la aplicación (la base de datos vive aparte, en $DATOS/spae)
 rm -rf "$DESTINO"
 mkdir -p "$DESTINO"
-cp "$ORIGEN/main.py" "$ORIGEN/database.py" "$DESTINO/"
+cp "$ORIGEN/main.py" "$ORIGEN/database.py" "$ORIGEN/version.py" "$DESTINO/"
 cp -r "$ORIGEN/views" "$ORIGEN/assets" "$ORIGEN/cuaderno" "$ORIGEN/plantillas" "$DESTINO/"
 find "$DESTINO" -name "__pycache__" -type d -prune -exec rm -rf {} +
 

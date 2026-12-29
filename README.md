@@ -91,7 +91,17 @@ En el **primer arranque** el sistema pide crear la cuenta de administrador.
    ```
 3. Abra **SPAE - Asistencia Estudiantil** desde el menú de aplicaciones, o escriba `spae` en la terminal.
 
-### 🪟 Windows 10 / 11
+### 🪟 Windows 10 / 11 (64 bits)
+
+Descargue el instalador desde [rafaelteach.com/spae](https://rafaelteach.com/spae) y ábralo. No necesita instalar Python.
+Si Windows muestra «Windows protegió su PC», pulse **Más información → Ejecutar de todas formas**: el instalador
+todavía no tiene firma digital. Para actualizar, abra el instalador nuevo con SPAE cerrado. Para quitarlo, búsquelo en
+las aplicaciones instaladas de Windows: sus datos se conservan.
+
+Para generarlo: `python empaquetar/construir.py` (Windows, Python 3.11 e [Inno Setup 6](https://jrsoftware.org/isinfo.php)).
+Queda en `dist/SPAE-Instalador.exe`. La versión se cambia en `version.py`.
+
+#### Desde el código, con Python
 
 1. Instale Python desde [python.org/downloads](https://www.python.org/downloads/). En el instalador marque
    **«Add python.exe to PATH»** y deje marcada la opción **«tcl/tk and IDLE»** (viene así por defecto).
@@ -119,7 +129,8 @@ Descargue la versión nueva (`git pull` o un ZIP nuevo) y vuelva a ejecutar el i
 | | Programa | Base de datos |
 |---|---|---|
 | Linux | `~/.local/share/spae/app` | `~/.local/share/spae/asistencia_escolar.db` |
-| Windows | `%LOCALAPPDATA%\SPAE\app` | `%APPDATA%\spae\asistencia_escolar.db` |
+| Windows (instalador) | `%LOCALAPPDATA%\Programs\SPAE` | `%APPDATA%\spae\asistencia_escolar.db` |
+| Windows (desde el código) | `%LOCALAPPDATA%\SPAE\app` | `%APPDATA%\spae\asistencia_escolar.db` |
 
 > 💡 **Respaldo:** el Creador puede guardar una copia en una memoria USB o en la nube desde
 > **Configuración → Copia de seguridad**, sin cerrar el programa. Para restaurarla, cierre SPAE y ponga la copia en
@@ -170,6 +181,8 @@ El sistema se basa en un modelo relacional optimizado para la escalabilidad. A c
 RegistroAsistenciaEstudiante/
 ├── main.py                  # Punto de entrada de la aplicación
 ├── database.py              # Motor de datos, seguridad y lógica SQL
+├── version.py               # Número de versión
+├── empaquetar/              # Genera el instalador de Windows
 ├── instalar.sh / .bat / .ps1   # Instaladores (Linux / Windows)
 ├── desinstalar.sh / .bat / .ps1
 ├── assets/                  # Recursos visuales (logo, ícono, diagrama)

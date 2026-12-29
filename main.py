@@ -193,6 +193,9 @@ if __name__ == "__main__":
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # Letra nítida en pantallas ampliadas
         except (AttributeError, OSError):
             pass  # Windows anterior a 8.1
+        # El instalador lo usa para saber que SPAE está abierto; el identificador agrupa la ventana con su acceso directo
+        abierto = ctypes.windll.kernel32.CreateMutexW(None, False, "SPAE_Asistencia_Abierto")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RafaelTeach.SPAE")
     root = tk.Tk()
     app = AppAsistencia(root)
     root.mainloop()

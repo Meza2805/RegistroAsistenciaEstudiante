@@ -44,7 +44,7 @@ if (-not (Test-Path $pythonw)) { $pythonw = $python }
 # 2. Copiar la aplicacion (la base de datos vive aparte, en %APPDATA%\spae)
 if (Test-Path $Destino) { Remove-Item $Destino -Recurse -Force }
 New-Item -ItemType Directory -Path $Destino -Force | Out-Null
-Copy-Item (Join-Path $Origen "main.py"), (Join-Path $Origen "database.py") $Destino
+Copy-Item (Join-Path $Origen "main.py"), (Join-Path $Origen "database.py"), (Join-Path $Origen "version.py") $Destino
 foreach ($carpeta in @("views", "assets", "cuaderno", "plantillas")) {
     Copy-Item (Join-Path $Origen $carpeta) $Destino -Recurse
 }

@@ -2,6 +2,7 @@ import tkinter as tk
 from datetime import datetime
 
 import database
+from version import VERSION
 from views import tema, ui
 from views.portada import ListaAnimada, VentanaAcceso
 from views.usuarios_view import ReglasClave, validar_clave
@@ -10,7 +11,7 @@ from views.usuarios_view import ReglasClave, validar_clave
 class LoginView(VentanaAcceso):
     def __init__(self, parent, on_success, usuario="", aviso=""):
         """usuario: el que se propone; aviso: mensaje de bienvenida, por ejemplo tras crear la cuenta."""
-        super().__init__(parent, "SPAE - Inicio de Sesión")
+        super().__init__(parent, f"SPAE {VERSION} - Inicio de Sesión")
         self.on_success = on_success
         recordado = database.usuario_recordado()
         self._construir(usuario or recordado, aviso, bool(recordado))
