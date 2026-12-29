@@ -11,7 +11,7 @@
 ## 🚀 Funcionalidades Clave
 
 * **Gestión Multicentro:** Registra diferentes universidades o sedes (UNAN, INATEC, etc.) y asocia carnés específicos para cada estudiante en cada centro.
-* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes.
+* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes. La lista se puede importar de Excel (**Inscripciones → 📥 Importar de Excel**), con su asistencia si el archivo la trae.
 * **Control de Asistencia:** Registro rápido de estados (Presente, Ausente, Tardía, Excusa, Justificada) con historial y resumen por sesión.
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y notas por estudiante.
 * **Cuaderno Docente INATEC:** Para sedes como CI Nicaragua, la app pide los datos que exige el formulario oficial (plan calendario, informe memoria, valoración del curso), revisa qué falta y genera el Excel con el formato oficial ya lleno.
@@ -163,6 +163,7 @@ RegistroAsistenciaEstudiante/
     ├── grupos_view.py       # Grupos e inscripciones
     ├── cuaderno_view.py     # Calificaciones y Cuaderno Docente
     ├── copiar_grupo.py      # Grupo nuevo a partir de otro, con fechas recalculadas
+    ├── importar_estudiantes.py # Inscribir la lista de un Excel, con vista previa
     └── asistencia_view.py   # Toma de asistencia e historial
 ```
 

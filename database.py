@@ -1608,6 +1608,62 @@ def inscribir_estudiante(id_grupo, id_estudiante):
         conn.close()
 
 
+def importar_estudiantes(id_grupo, estudiantes, fechas, id_usuario):
+    """
+    Registra e inscribe la lista de cuaderno.lista.leer en una sola transacción.
+    - Un estudiante ya registrado (misma cédula) no se modifica: solo se completan su teléfono y sexo si faltan.
+    - Quien ya está en el grupo conserva su inscripción. Los retirados del archivo quedan dados de baja.
+    - fechas: clases cuya asistencia se importa; las que ya existen en el grupo no se tocan.
+    Retorna {"inscritos", "nuevos", "retirados", "sesiones"}; lanza sqlite3.Error si algo falla.
+    """
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    r = {"inscritos": 0, "nuevos": 0, "retirados": 0, "sesiones": 0}
+    conn = obtener_conexion()
+    try:
+        with conn:
+            id_centro = conn.execute("SELECT id_centro FROM Grupos WHERE id_grupo=?", (id_grupo,)).fetchone()[0]
+            ids = []
+            for e in estudiantes:
+                fila = conn.execute("SELECT id_estudiante FROM Estudiantes WHERE dni=?", (e["cedula"],)).fetchone()
+                if fila:
+                    id_est = fila[0]
+                    conn.execute('''UPDATE Estudiantes SET sexo=COALESCE(sexo, ?),
+                                    telefono=COALESCE(NULLIF(telefono, ''), ?) WHERE id_estudiante=?''',
+                                 (e["sexo"], e["telefono"], id_est))
+                else:
+                    id_est = conn.execute(
+                        '''INSERT INTO Estudiantes (dni, nombres, apellidos, fecha_nacimiento, direccion, telefono,
+                           usuario_crea, fecha_creacion, sexo) VALUES (?, ?, ?, '', '', ?, ?, ?, ?)''',
+                        (e["cedula"], e["nombres"], e["apellidos"], e["telefono"], id_usuario, ahora,
+                         e["sexo"])).lastrowid
+                    r["nuevos"] += 1
+                ids.append(id_est)
+                if conn.execute('''INSERT OR IGNORE INTO GrupoEstudiantes
+                                   (id_grupo, id_estudiante, fecha_inscripcion, estado) VALUES (?, ?, ?, ?)''',
+                                (id_grupo, id_est, ahora, int(e["activo"]))).rowcount:
+                    r["inscritos"] += 1
+                    r["retirados"] += not e["activo"]
+                if e["carnet"]:
+                    conn.execute('''INSERT OR IGNORE INTO EstudianteCentros
+                                    (id_estudiante, id_centro, num_carnet, fecha_registro) VALUES (?, ?, ?, ?)''',
+                                 (id_est, id_centro, e["carnet"], ahora))
+            for fecha in fechas:
+                if conn.execute("SELECT 1 FROM SesionesAsistencia WHERE id_grupo=? AND fecha=?",
+                                (id_grupo, fecha.isoformat())).fetchone():
+                    continue
+                id_sesion = conn.execute('''INSERT INTO SesionesAsistencia
+                    (id_grupo, fecha, observaciones, usuario_crea, fecha_creacion) VALUES (?, ?, ?, ?, ?)''',
+                    (id_grupo, fecha.isoformat(), "Importada de Excel", id_usuario, ahora)).lastrowid
+                conn.executemany('''INSERT INTO DetalleAsistencia (id_sesion, id_estudiante, estado_asistencia,
+                                    observacion) VALUES (?, ?, ?, '')''',
+                                 [(id_sesion, i, e["marcas"][fecha]) for i, e in zip(ids, estudiantes)
+                                  if fecha in e["marcas"]])
+                r["sesiones"] += 1
+        return r
+    finally:
+        conn.close()
+
+
 def desinscribir_estudiante(id_inscripcion):
     conn = obtener_conexion()
     cursor = conn.cursor()

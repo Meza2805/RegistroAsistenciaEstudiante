@@ -53,6 +53,7 @@ import database as db  # noqa: E402
 import main  # noqa: E402
 import views.cuaderno_view as cv  # noqa: E402
 from views.grupos_view import FormGrupo  # noqa: E402
+from views.importar_estudiantes import ImportarEstudiantes  # noqa: E402
 from views.copiar_grupo import CopiarGrupo, siguiente_temporada  # noqa: E402
 from views import tema  # noqa: E402
 from views.login_view import LoginView, CambioPasswordObligatorio  # noqa: E402
@@ -292,6 +293,21 @@ fg.destroy()
 fg2.destroy()
 pump()
 check("queda en Inscripciones con el grupo nuevo", gv.notebook.index("current") == 1 and gv._grupo_id_actual() == g3)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_lista import REPORTE, crear_xlsx  # noqa: E402
+ruta_lista = crear_xlsx(os.path.join(os.path.dirname(db.DB_NAME), "lista.xlsx"), REPORTE)
+filedialog.askopenfilename = lambda **kw: ruta_lista
+gv._importar_excel()
+pump()
+im = next(w for w in gv.winfo_children() if isinstance(w, ImportarEstudiantes))
+check("la vista previa marca la cédula inválida", len(im.validos) == 2 and im.nuevos == 2, im.nuevos)
+im.var_asistencia.set(True)
+im._importar()
+pump()
+check("importa 2 estudiantes y 2 clases", len(db.obtener_estudiantes_de_grupo(g3)) == 2 and
+      len(db.obtener_historial_grupo(g3)) == 2 and ultimo()[1] == "Importación terminada", ultimo())
+check("la lista de inscritos se actualiza", len(gv.tree_inscritos.get_children()) == 2)
 
 print("7. Usuario Docente: cambio obligatorio y permisos")
 roles = {r[1]: r[0] for r in db.obtener_todos_roles()}

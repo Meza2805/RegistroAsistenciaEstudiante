@@ -1,10 +1,12 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import filedialog, ttk, messagebox
 import database
+from cuaderno import lista
 from views.permisos import verificar_permiso
 from views import tema
 from views.cuaderno_view import CalificacionesTab, CuadernoTab
 from views.copiar_grupo import CopiarGrupo
+from views.importar_estudiantes import ImportarEstudiantes
 
 
 # =============================================================================
@@ -238,6 +240,11 @@ class GruposView(tk.Frame):
                   relief="flat", cursor="hand2", padx=8,
                   command=self._refrescar_combo_grupos).pack(side="left")
 
+        tk.Button(sel_frame, text="📥  Importar de Excel",
+                  bg="#8e44ad", fg="white", font=(tema.FUENTE, 10, "bold"),
+                  relief="flat", cursor="hand2", padx=14, pady=4,
+                  command=self._importar_excel).pack(side="right")
+
         # Separador visual
         sep = tk.Frame(frame, bg="#dfe6e9", height=1)
         sep.pack(fill="x")
@@ -282,7 +289,7 @@ class GruposView(tk.Frame):
         tk.Button(left, text="➖  Quitar del Grupo",
                   bg="#e74c3c", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=6,
-                  command=self._quitar_estudiante).pack(pady=(0, 10))
+                  command=self._quitar_estudiante).pack(side="bottom", pady=(0, 10), before=self.tree_inscritos)
 
         # --- PANEL DERECHO: Disponibles ---
         right = tk.Frame(paned, bg="white")
@@ -323,7 +330,7 @@ class GruposView(tk.Frame):
         tk.Button(right, text="➕  Inscribir al Grupo",
                   bg="#27ae60", fg="white", font=(tema.FUENTE, 9, "bold"),
                   relief="flat", cursor="hand2", padx=12, pady=6,
-                  command=self._inscribir_estudiante).pack(pady=(0, 10))
+                  command=self._inscribir_estudiante).pack(side="bottom", pady=(0, 10), before=self.tree_disponibles)
 
         self._refrescar_combo_grupos()
 
@@ -396,6 +403,25 @@ class GruposView(tk.Frame):
             self._cargar_inscripciones()
         else:
             messagebox.showerror("Error", "No se pudo inscribir al estudiante. Puede que ya esté inscrito.")
+
+    def _importar_excel(self):
+        """Inscribe en el grupo elegido la lista de estudiantes de un archivo .xlsx."""
+        if not verificar_permiso(self.usuario_id, "grupos", "editar") or \
+                not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
+            return
+        id_g = self._grupo_id_actual()
+        if not id_g:
+            messagebox.showwarning("Atención", "Seleccione un grupo primero.")
+            return
+        ruta = filedialog.askopenfilename(title="Lista de estudiantes", filetypes=[("Libro de Excel", "*.xlsx")])
+        if not ruta:
+            return
+        try:
+            datos = lista.leer(ruta)
+        except lista.ListaInvalida as e:
+            messagebox.showerror("No se pudo importar", str(e))
+            return
+        ImportarEstudiantes(self, self.usuario_id, id_g, ruta, datos, self._cargar_inscripciones)
 
     def _quitar_estudiante(self):
         if not verificar_permiso(self.usuario_id, "grupos", "eliminar"):
