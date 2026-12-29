@@ -126,7 +126,8 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
    calcula las fechas según los días de clase, sin los feriados nacionales.
 3. Registre notas en **Grupos → Calificaciones** y el sexo de cada estudiante (para las estadísticas).
    La pantalla de **Inicio** muestra cómo va cada grupo frente a los mínimos de INATEC (asistencia 70 %, retención 80 %,
-   rendimiento 80 %, carga horaria 90 %) y a quién conviene contactar.
+   rendimiento 80 %, carga horaria 90 %) y a quién conviene contactar. Si el grupo tiene sus días de clase, también
+   avisa si hoy hay clase y si falta alguna lista de los últimos 7 días.
 4. En **Informe y valoración**, **Proponer borrador** redacta las conclusiones con las cifras del grupo; complete lo
    que queda entre corchetes.
 5. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
@@ -171,7 +172,7 @@ RegistroAsistenciaEstudiante/
     ├── catalogos_view.py    # Sedes, años lectivos, asignaturas y turnos
     ├── roles_view.py        # Roles y permisos
     ├── usuarios_view.py     # Usuarios y cuenta propia
-    ├── home_view.py         # Inicio: grupos activos o primeros pasos
+    ├── home_view.py         # Inicio: qué toca hoy y cómo va cada grupo, o primeros pasos
     ├── estudiantes_view.py  # Registro de estudiantes y carnets por sede
     ├── grupos_view.py       # Grupos e inscripciones
     ├── cuaderno_view.py     # Calificaciones y Cuaderno Docente

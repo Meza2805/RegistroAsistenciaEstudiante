@@ -175,9 +175,11 @@ class AppAsistencia:
         if self.switch_tab(key) and apartado:
             self.content_area.winfo_children()[0].mostrar(apartado)
 
-    def pasar_lista(self, id_grupo):
+    def pasar_lista(self, id_grupo, fecha=None):
+        """Abre la lista de un grupo, hoy o en la fecha indicada."""
         ui.Sesion.grupo = id_grupo
-        self.switch_tab("asistencia")
+        if self.switch_tab("asistencia") and fecha:
+            self.content_area.winfo_children()[0].tab_lista.abrir(id_grupo, fecha.isoformat())
 
 
 if __name__ == "__main__":

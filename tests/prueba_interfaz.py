@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import traceback
+from datetime import date, timedelta
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp(prefix="spae_ui_")  # Linux y Windows
@@ -51,6 +52,7 @@ def ultimo(tipo=None):
 
 
 import database as db  # noqa: E402
+from cuaderno import fechas  # noqa: E402
 import main  # noqa: E402
 import views.cuaderno_view as cv  # noqa: E402
 from views.grupos_view import FormGrupo  # noqa: E402
@@ -355,6 +357,27 @@ app.switch_tab("home")
 pump()
 hv = app.content_area.winfo_children()[0]
 check("Inicio muestra los grupos con cuaderno", {g, g3} <= set(hv.tarjetas) and g2 not in hv.tarjetas, hv.tarjetas)
+hoy = date.today()
+_curso = {"dias_clase": ",".join(fechas.DIAS), "fecha_inicio": (hoy - timedelta(days=3)).isoformat(),
+          "fecha_fin": (hoy + timedelta(days=30)).isoformat()}
+_antes = {k: db.obtener_cuaderno(g)[k] for k in _curso}
+db.guardar_cuaderno(g, _curso, app.usuario_id)
+app.switch_tab("home")
+pump()
+hv = app.content_area.winfo_children()[0]
+toca = [p for p in hv.pendientes_hoy if p[0] == g]
+check("Inicio avisa de las listas que faltan", toca and all(f is None or hoy - timedelta(days=7) <= f < hoy for _, f in toca)
+      or hoy in fechas.feriados(hoy.year), toca)
+faltante = next((f for _, f in toca if f), None)
+if faltante:
+    hv.pasar_lista(g, faltante)
+    pump()
+    check("Inicio abre la lista olvidada en su fecha", app.content_area.winfo_children()[0].tab_lista._cargado ==
+          (g, faltante.isoformat()), app.content_area.winfo_children()[0].tab_lista._cargado)
+db.guardar_cuaderno(g, _antes, app.usuario_id)
+app.switch_tab("home")
+pump()
+hv = app.content_area.winfo_children()[0]
 hv.abrir_cuaderno(g3)
 pump()
 check("Inicio abre el cuaderno del grupo",

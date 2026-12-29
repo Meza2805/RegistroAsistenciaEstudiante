@@ -135,8 +135,8 @@ def evaluar(datos, hoy=None):
     return salida
 
 
-def faltas_seguidas(datos):
-    """[(nombre, cantidad)] de estudiantes activos que faltaron a las últimas clases, de más a menos."""
+def por_contactar(datos):
+    """[(estudiante, cantidad)] de estudiantes activos que faltaron a las últimas clases, de más a menos."""
     salida = []
     for e in datos["estudiantes"]:
         if not e["activo"]:
@@ -147,8 +147,8 @@ def faltas_seguidas(datos):
                 break
             n += 1
         if n >= FALTAS_SEGUIDAS:
-            salida.append((e["nombre"], n))
-    return sorted(salida, key=lambda x: (-x[1], x[0]))
+            salida.append((e, n))
+    return sorted(salida, key=lambda x: (-x[1], x[0]["nombre"]))
 
 
 # ---------------------------------------------------------------------------

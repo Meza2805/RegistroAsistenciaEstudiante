@@ -54,6 +54,27 @@ def calendario(inicio, dias, cantidad, sin_clase=(), saltar_feriados=True):
     return fechas, omitidas
 
 
+def agenda(datos, hoy):
+    """
+    Lo que toca según los días de clase del grupo (datos de database.obtener_datos_cuaderno), o None si no los tiene:
+    {"hoy": hay clase hoy, "tomada": ya hay lista de hoy, "proxima": fecha o None,
+     "sin_lista": [días de clase de los últimos 7 días sin asistencia registrada]}.
+    """
+    ini, fin, dias = datos.get("fecha_inicio"), datos.get("fecha_fin"), datos["dias_clase"]
+    if not dias:
+        return None
+    dadas = {s["fecha"] for s in datos["sesiones"]}
+
+    def hay_clase(f):
+        return ((not ini or f >= ini) and (not fin or f <= fin) and DIAS[f.weekday()] in dias
+                and f not in feriados(f.year))
+    siguientes, _ = calendario(max(hoy + timedelta(days=1), ini or hoy), dias, 1)
+    recientes = [hoy - timedelta(days=k) for k in range(7, 0, -1)]
+    return {"hoy": hay_clase(hoy), "tomada": hoy in dadas,
+            "proxima": siguientes[0] if siguientes and (not fin or siguientes[0] <= fin) else None,
+            "sin_lista": [f for f in recientes if hay_clase(f) and f not in dadas]}
+
+
 def clases_del_curso(datos):
     """Cuántos días de clase tuvo un curso (datos de database.obtener_datos_cuaderno), o None si no se sabe."""
     if datos["sesiones"]:

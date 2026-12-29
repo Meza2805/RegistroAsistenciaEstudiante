@@ -80,12 +80,37 @@ class TestMinimos(unittest.TestCase):
 
     def test_faltas_seguidas(self):
         d = curso([{0, 1, 2}, {0, 1}, {0, 3}], retirados=[9])
-        faltas = dict(minimos.faltas_seguidas(d))
+        faltas = {e["nombre"]: n for e, n in minimos.por_contactar(d)}
         self.assertNotIn("E1", faltas)       # una sola falta
         self.assertEqual(faltas["E2"], 2)
         self.assertEqual(faltas["E4"], 3)
         self.assertNotIn("E3", faltas)       # volvió
         self.assertNotIn("E9", faltas)       # retirado
+
+
+class TestAgenda(unittest.TestCase):
+    """Curso de martes y jueves desde el 13/10/2026."""
+
+    def test_clase_de_hoy_y_listas_olvidadas(self):
+        d = curso([set(range(10))] * 2)  # 13 y 15 de octubre
+        a = fechas.agenda(d, date(2026, 10, 22))
+        self.assertEqual((a["hoy"], a["tomada"], a["proxima"]), (True, False, date(2026, 10, 27)))
+        self.assertEqual(a["sin_lista"], [date(2026, 10, 20)])
+        self.assertTrue(fechas.agenda(d, date(2026, 10, 15))["tomada"])
+
+    def test_fuera_del_curso_y_sin_dias(self):
+        d = curso([])
+        antes = fechas.agenda(d, date(2026, 10, 1))
+        self.assertEqual((antes["hoy"], antes["proxima"], antes["sin_lista"]), (False, INICIO, []))
+        self.assertIsNone(fechas.agenda(d, FIN)["proxima"])
+        self.assertFalse(fechas.agenda(d, FIN + timedelta(days=7))["hoy"])
+        self.assertIsNone(fechas.agenda({**d, "dias_clase": []}, INICIO))
+
+    def test_un_feriado_no_es_una_lista_olvidada(self):
+        d = {**curso([]), "fecha_inicio": date(2026, 12, 1), "fecha_fin": date(2026, 12, 31)}
+        a = fechas.agenda(d, date(2026, 12, 8))  # Martes, Inmaculada Concepción
+        self.assertEqual((a["hoy"], a["proxima"]), (False, date(2026, 12, 10)))
+        self.assertNotIn(date(2026, 12, 8), fechas.agenda(d, date(2026, 12, 10))["sin_lista"])
 
 
 class TestBorrador(unittest.TestCase):
