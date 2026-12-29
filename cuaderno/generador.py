@@ -20,6 +20,7 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
     notas:       {(id_evaluacion, id_estudiante): nota}
 """
 import os
+import re
 
 from cuaderno.fechas import DIAS
 from cuaderno.xlsx import Libro, col_a_num, num_a_col
@@ -158,6 +159,8 @@ def revisar(datos):
                           ("propuestas_mejora", "Propuestas de mejora")]:
         if not (datos.get(campo) or "").strip():
             avisos.append(f"Informe Memoria: falta «{nombre}».")
+        elif re.search(r"\[[^\]]+\]", datos[campo]):
+            avisos.append(f"Informe Memoria: «{nombre}» tiene partes entre corchetes por completar.")
         elif campo in datos.get("textos_repetidos", ()):
             avisos.append(f"Informe Memoria: «{nombre}» es igual al de otro grupo; adáptelo a esta temporada.")
     if any(datos.get(c) is None for c, _ in PREGUNTAS_VALORACION) or datos.get("val_puntaje") is None:

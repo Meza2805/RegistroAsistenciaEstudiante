@@ -149,7 +149,7 @@ class AppAsistencia:
             key = "home"  # Módulo no permitido para este rol
 
         if key == "home":
-            view = HomeView(self.content_area, self.docente_actual)
+            view = HomeView(self.content_area, self.docente_actual, self.usuario_id, self.abrir_cuaderno)
             view.pack(expand=True, fill="both")
         
         elif key == "config":
@@ -174,6 +174,10 @@ class AppAsistencia:
             msg_frame.pack(expand=True)
             tk.Label(msg_frame, text=f"Módulo de {key.capitalize()} en desarrollo", 
                      bg="#f1f2f6", fg="#7f8c8d", font=(tema.FUENTE, 16)).pack()
+
+    def abrir_cuaderno(self, id_grupo):
+        self.switch_tab("groups")
+        self.content_area.winfo_children()[0].abrir_cuaderno(id_grupo)
 
     def on_hover(self, btn):
         if btn["fg"] != "white": 

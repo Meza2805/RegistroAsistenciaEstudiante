@@ -13,7 +13,7 @@ from datetime import date, datetime
 from tkinter import ttk, messagebox, filedialog
 
 import database
-from cuaderno import generador
+from cuaderno import generador, minimos
 from views import tema
 from views.permisos import verificar_permiso
 
@@ -689,6 +689,11 @@ class CuadernoTab(_BaseGrupoTab):
         self.var_fecha_informe = tk.StringVar()
         tk.Entry(fila, textvariable=self.var_fecha_informe, width=14, bg="#f1f2f6", relief="flat").pack(side="left",
                                                                                                          padx=6)
+        fila = tk.Frame(form, bg="white")
+        fila.pack(anchor="w", pady=(6, 0))
+        self._boton(fila, "✍  Proponer borrador", "#8e44ad", self._proponer_borrador)
+        tk.Label(fila, text="Redacta las conclusiones con las cifras del grupo. Complete lo que está entre [corchetes].",
+                 bg="white", fg="#636e72", font=(tema.FUENTE, 9)).pack(side="left", padx=8)
         self._txt_concl = {}
         for clave, etiqueta in self.CONCLUSIONES:
             tk.Label(form, text=etiqueta, bg="white", font=(tema.FUENTE, 9, "bold")).pack(anchor="w", pady=(6, 0))
@@ -723,6 +728,29 @@ class CuadernoTab(_BaseGrupoTab):
         tk.Button(form, text="💾  Guardar informe y valoración", bg="#27ae60", fg="white",
                   font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", padx=16, pady=6,
                   command=self._guardar_informe).pack(anchor="w", pady=12)
+
+    def _proponer_borrador(self):
+        id_g = self.id_grupo()
+        if not id_g or not self._puede_editar():
+            return
+        datos = database.obtener_datos_cuaderno(id_g)
+        if minimos.etapa(datos)["estado"] != "terminado" and not messagebox.askyesno(
+                "El curso no ha terminado", "Las cifras del borrador serán las de hoy y pueden cambiar.\n\n"
+                "¿Desea proponerlo de todas formas?"):
+            return
+        escritos = [c for c, t in self._txt_concl.items() if t.get("1.0", tk.END).strip()]
+        reemplazar = bool(escritos) and messagebox.askyesnocancel(
+            "Ya hay textos escritos", f"{len(escritos)} de {len(self._txt_concl)} conclusiones ya tienen texto.\n\n"
+            "Sí: reemplazar todas por el borrador.\nNo: llenar solo las vacías.")
+        if reemplazar is None:
+            return
+        for clave, texto in minimos.borrador(datos).items():
+            if reemplazar or clave not in escritos:
+                t = self._txt_concl[clave]
+                t.delete("1.0", tk.END)
+                t.insert("1.0", texto)
+        messagebox.showinfo("Borrador listo", "Revise los textos, complete lo que está entre [corchetes] "
+                            "y pulse «Guardar informe y valoración».")
 
     def _guardar_informe(self):
         id_g = self.id_grupo()
@@ -777,6 +805,13 @@ class CuadernoTab(_BaseGrupoTab):
                          f"Rendimiento: {pct(r['rendimiento'])}\n"
                          f"  Sesiones registradas: {len(datos['sesiones'])}     Horas del plan: {r['horas_plan']:g}"
                          f"     Puntos evaluados: {r['puntos_totales']:g}\n\n")
+        t.insert(tk.END, "Mínimos de INATEC\n", "titulo")
+        marcas = {"ok": ("✔", "ok"), "riesgo": ("⚠", "aviso"), "bajo": ("✖", "falta"), "sin_datos": ("·", None)}
+        for i in minimos.evaluar(datos):
+            simbolo, estilo = marcas[i["nivel"]]
+            t.insert(tk.END, f"  {simbolo} {i['nombre']}: {minimos.pct(i['valor'])}  (mínimo {minimos.pct(i['minimo'])})"
+                             f"  {i['detalle']}\n", estilo or ())
+        t.insert(tk.END, "\n")
         if faltan:
             t.insert(tk.END, "Datos obligatorios que faltan (impiden generar):\n", "titulo")
             for f in faltan:

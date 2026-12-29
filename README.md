@@ -125,7 +125,11 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
    Para repetir un curso use **Grupos → 🔁 Copiar grupo**: copia plan, evaluaciones y textos, y
    calcula las fechas según los días de clase, sin los feriados nacionales.
 3. Registre notas en **Grupos → 📝 Calificaciones** y el sexo de cada estudiante (para las estadísticas).
-4. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
+   La pantalla de **Inicio** muestra cómo va cada grupo frente a los mínimos de INATEC (asistencia 70 %, retención 80 %,
+   rendimiento 80 %, carga horaria 90 %) y a quién conviene contactar.
+4. En **Informe y valoración**, **✍ Proponer borrador** redacta las conclusiones con las cifras del grupo; complete lo
+   que queda entre corchetes.
+5. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
    `plantillas/cuaderno_docente_inatec.xlsx` (formato oficial, sin datos personales).
 
 Equivalencias de asistencia: Presente y Tardía cuentan como ✅; Ausente, Excusa y Justificada como ❌.

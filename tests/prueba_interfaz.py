@@ -309,6 +309,24 @@ check("importa 2 estudiantes y 2 clases", len(db.obtener_estudiantes_de_grupo(g3
       len(db.obtener_historial_grupo(g3)) == 2 and ultimo()[1] == "Importación terminada", ultimo())
 check("la lista de inscritos se actualiza", len(gv.tree_inscritos.get_children()) == 2)
 
+cu = vista_grupos(3).tab_cuaderno
+cu.refrescar(seleccionar=g)
+cu._txt_concl["concl_asistencia"].delete("1.0", tk.END)
+cu._proponer_borrador()
+pump()
+check("propone el borrador del informe", "matriculados" in cu._txt_concl["concl_asistencia"].get("1.0", tk.END),
+      ultimo())
+cu._revisar()
+check("la revisión muestra los mínimos", "Mínimos de INATEC" in cu.txt_revision.get("1.0", tk.END))
+app.switch_tab("home")
+pump()
+hv = app.content_area.winfo_children()[0]
+check("Inicio muestra los grupos con cuaderno", {g, g3} <= set(hv.tarjetas) and g2 not in hv.tarjetas, hv.tarjetas)
+hv.abrir_cuaderno(g3)
+pump()
+check("Inicio abre el cuaderno del grupo",
+      app.content_area.winfo_children()[0].tab_cuaderno.id_grupo() == g3)
+
 print("7. Usuario Docente: cambio obligatorio y permisos")
 roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
 db.insertar_usuario("docente", "Temp#2026x", None, "Doc", None, roles["Docente"], uid)
