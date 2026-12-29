@@ -279,6 +279,54 @@ class TestExcelGenerado(BaseCuaderno):
         self.assertEqual(self.formula("Informe Memoria", "B14"), f"'Calif. por Módulo'!C{fila_stats}")
         self.assertEqual(self.formula("Valoración del Curso", "G25"), f"'Calif. por Módulo'!J{fila_stats}")
 
+    def parte(self, hoja):
+        with zipfile.ZipFile(self.ruta) as z:
+            return z.read(self.lb.rutas[hoja]).decode("utf-8")
+
+    def test_diseno_deja_un_archivo_que_excel_acepta(self):
+        import re
+        import xml.dom.minidom
+        with zipfile.ZipFile(self.ruta) as z:
+            for n in z.namelist():
+                if n.endswith((".xml", ".rels")):
+                    xml.dom.minidom.parseString(z.read(n))
+            estilos = z.read("xl/styles.xml").decode("utf-8")
+            libro = z.read("xl/workbook.xml").decode("utf-8")
+        for tabla, elemento in (("fonts", "font"), ("fills", "fill"), ("cellXfs", "xf"), ("numFmts", "numFmt")):
+            bloque = re.search(rf"<{tabla} [^>]*>.*?</{tabla}>", estilos, re.S).group(0)
+            self.assertEqual(int(re.search(r'count="(\d+)"', bloque).group(1)),
+                             len(re.findall(rf"<{elemento}[ >/]", bloque)), tabla)
+        self.assertNotIn("activeTab", libro)
+        # Excel repara (o rechaza) la hoja si los bloques no van en este orden
+        orden = ["sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "mergeCells", "phoneticPr",
+                 "conditionalFormatting", "dataValidations", "printOptions", "pageMargins", "pageSetup", "headerFooter",
+                 "rowBreaks", "drawing", "extLst"]
+        for hoja in ("Portada", "Plan Calendario", "Asistencia", "Calificaciones Detalle", "Calif. por Módulo",
+                     "Informe Memoria", "Valoración del Curso"):
+            x = self.parte(hoja)
+            pos = [x.index(m.group(0)) for o in orden if (m := re.search(rf"<{o}[ >/]", x))]
+            self.assertEqual(pos, sorted(pos), hoja)
+            self.assertIn('horizontalCentered="1"', x)
+
+    def test_color_de_la_nota_llega_a_todos_y_usa_la_nota_minima(self):
+        datos = db.obtener_datos_cuaderno(self.g)
+        x = self.parte("Calif. por Módulo")
+        self.assertIn(f'sqref="L15:L{14 + self.N_EST}"', x)
+        self.assertIn(f"L15&gt;={datos['nota_minima']:g}", x)  # Quien saca justo la mínima aprueba
+
+    def test_plan_muestra_el_modulo_y_no_la_carrera(self):
+        self.assertEqual(self.formula("Plan Calendario", "C7"), "Portada!C8")
+
+    def test_puntaje_elegido_resaltado(self):
+        h = self.lb.hoja("Valoración del Curso")
+        self.assertNotEqual(h.estilo("L13"), h.estilo("M13"))
+        self.assertEqual(h.estilo("M13"), h.estilo("K13"))
+
+    def test_alto_crece_con_el_texto(self):
+        from cuaderno.estilo import alto_texto
+        self.assertEqual(alto_texto("", 40, 10, 30), 30)
+        self.assertGreater(alto_texto("palabra " * 60, 40, 10), alto_texto("palabra " * 20, 40, 10))
+
     def test_valoracion(self):
         self.assertEqual(self.texto("Valoración del Curso", "J8"), "X")   # Sí
         self.assertEqual(self.texto("Valoración del Curso", "L9"), "X")   # No

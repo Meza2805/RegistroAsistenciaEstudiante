@@ -22,6 +22,7 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
 import os
 import re
 
+from cuaderno import estilo
 from cuaderno.fechas import DIAS
 from cuaderno.xlsx import Libro, col_a_num, num_a_col
 
@@ -178,14 +179,16 @@ def generar(datos, ruta_salida, plantilla=PLANTILLA):
         raise ValueError("Faltan datos obligatorios:\n- " + "\n- ".join(faltan))
     lb = Libro(plantilla)
     r = resumen(datos)
+    estilo.preparar(lb, len(datos["sesiones"]))
     _portada(lb, datos)
     asis = _asistencia(lb, datos)
     lb.hoja("Portada").set("F9", None, formula=f"Asistencia!H{asis['fila_matricula']}")
-    _plan_calendario(lb, datos)
+    plan = _plan_calendario(lb, datos)
     detalle = _calificaciones_detalle(lb, datos)
     modulo = _calif_por_modulo(lb, datos, detalle, r)
     _informe_memoria(lb, datos, r, asis, modulo)
     _valoracion(lb, datos, r, modulo)
+    estilo.terminar(lb, datos, {"plan": plan, "asistencia": asis, "detalle": detalle, "modulo": modulo})
     lb.propiedades(lastModifiedBy="SPAE")
     lb.guardar(ruta_salida)
     return ruta_salida
@@ -215,6 +218,7 @@ def _asistencia(lb, d):
     sesiones = d["sesiones"]
     c0 = col_a_num("W")
     ultima_col = num_a_col(c0 + max(len(sesiones), 1) - 1)
+    ultima_impresa = c0 + max(len(sesiones), 12) - 1  # El encabezado ocupa las 12 columnas de la plantilla
     fijas = lambda est: {c: s for c, s in est.items() if c < c0}
 
     # Encabezado
@@ -285,12 +289,13 @@ def _asistencia(lb, d):
                      f'<col min="35" max="{34 + extra}" width="24" style="51" customWidth="1"/>'
                      f'<col min="{35 + extra}" max="16384" width="8.88671875" style="31"/>', en="cabeza")
     h.reemplazar('sqref="W11:AH23"', f'sqref="W11:{ultima_col}{max(ultima, 11)}"')
-    lb.nombre_definido("_xlnm.Print_Area", "Asistencia", f"Asistencia!$A$1:${ultima_col}${fgen}")
-    return {"fila_matricula": fp, "promedio_general": f"W{fgen}"}
+    lb.nombre_definido("_xlnm.Print_Area", "Asistencia", f"Asistencia!$A$1:${num_a_col(ultima_impresa)}${fgen}")
+    return {"fila_matricula": fp, "promedio_general": f"W{fgen}", "primera_col": c0, "ultima_col": ultima_impresa}
 
 
 def _plan_calendario(lb, d):
     h = lb.hoja("Plan Calendario")
+    h.set("C7", None, formula="Portada!C8")  # La plantilla repetía aquí el nombre de la carrera
     h.limpiar_rango("D10:J10")
     for i, dia in enumerate(DIAS):
         if dia in (d.get("dias_clase") or []):
@@ -331,6 +336,7 @@ def _plan_calendario(lb, d):
         h.combinar(f"{c1}{s}:{c2}{s}")
         h.combinar(f"{c1}{s + 1}:{c2}{s + 1}")
     lb.nombre_definido("_xlnm.Print_Area", "Plan Calendario", f"'Plan Calendario'!$A$1:$L${s + 1}")
+    return {"inicio": 15}
 
 
 def _suma_o_vacio(rango):
@@ -397,7 +403,8 @@ def _calificaciones_detalle(lb, d):
 
     if col_final > 22:
         h.reemplazar('<col min="8" max="22"', f'<col min="8" max="{col_final}"', en="cabeza")
-    return {"filas": filas, "totales": {u["numero"]: num_a_col(t) for u, _, t in columnas}}
+    return {"filas": filas, "totales": {u["numero"]: num_a_col(t) for u, _, t in columnas},
+            "col_final": col_final}
 
 
 def _calif_por_modulo(lb, d, detalle, r):

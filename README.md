@@ -132,6 +132,9 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
 5. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
    `plantillas/cuaderno_docente_inatec.xlsx` (formato oficial, sin datos personales).
 
+El diseño (letra, fechas, anchos, colores de aprobado y ajuste a página legal) se aplica en `cuaderno/estilo.py`, sin
+cambiar los textos ni las secciones del formato oficial.
+
 Equivalencias de asistencia: Presente y Tardía cuentan como ✅; Ausente, Excusa y Justificada como ❌.
 
 ---

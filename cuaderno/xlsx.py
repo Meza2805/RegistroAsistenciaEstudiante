@@ -168,6 +168,91 @@ class Hoja:
         if ":" in rango and rango not in self.merges:
             self.merges.append(rango)
 
+    def recombinar(self, viejo, nuevo):
+        self.merges = [nuevo if m == viejo else m for m in self.merges]
+
+    # --- presentación --------------------------------------------------------
+    def alto(self, fila, puntos):
+        d = self.filas.setdefault(fila, {"attrs": "", "celdas": {}})
+        attrs = re.sub(r'\s*(?:ht|customHeight)="[^"]*"', "", d["attrs"])
+        d["attrs"] = f'{attrs} ht="{puntos:g}" customHeight="1"'
+
+    def alto_de(self, fila):
+        m = re.search(r'\sht="([\d.]+)"', self.attrs_fila(fila))
+        return float(m.group(1)) if m else 15.0
+
+    def anchos(self, anchos):
+        """Cambia el ancho de algunas columnas ({número: ancho}); conserva su estilo y las que están ocultas."""
+        columnas = []
+        for m in re.finditer(r"<col ([^>]*)/>", self._cabeza):
+            a = dict(re.findall(r'([\w:]+)="([^"]*)"', m.group(1)))
+            columnas.append((int(a.pop("min")), int(a.pop("max")), a))
+        cortes = sorted({c for n in anchos for c in (n, n + 1)} | {a for a, _, _ in columnas} |
+                        {b + 1 for _, b, _ in columnas})
+        partes = []
+        for ini, sig in zip(cortes, cortes[1:]):
+            a = next((dict(a) for lo, hi, a in columnas if lo <= ini <= hi), None)
+            if ini in anchos:
+                a = a or {}
+                a.pop("bestFit", None)
+                a.update(width=f"{anchos[ini]:g}", customWidth="1")
+            if a is not None:
+                partes.append(f'<col min="{ini}" max="{sig - 1}" ' + " ".join(f'{k}="{v}"' for k, v in a.items()) + "/>")
+        cols = f"<cols>{''.join(partes)}</cols>"
+        if "<cols>" in self._cabeza:
+            self._cabeza = re.sub(r"<cols>.*?</cols>", cols, self._cabeza, flags=re.S)
+        else:
+            self._cabeza += cols
+
+    def vista(self, zoom, congelar=None, activa=False):
+        """Vista normal desde la celda A1, sin cuadrícula; congelar: primera celda que se desplaza."""
+        panel = ""
+        if congelar:
+            col, fila = separar(congelar)
+            x, y = col_a_num(col) - 1, fila - 1
+            lado = "bottomRight" if x and y else "bottomLeft" if y else "topRight"
+            panel = ("<pane" + (f' xSplit="{x}"' if x else "") + (f' ySplit="{y}"' if y else "") +
+                     f' topLeftCell="{congelar}" activePane="{lado}" state="frozen"/><selection pane="{lado}"/>')
+        elegida = ' tabSelected="1"' if activa else ""
+        nueva = (f'<sheetViews><sheetView showGridLines="0"{elegida} '
+                 f'zoomScale="{zoom}" zoomScaleNormal="{zoom}" workbookViewId="0">{panel}</sheetView></sheetViews>')
+        self._cabeza = re.sub(r"<sheetViews>.*?</sheetViews>", lambda m: nueva, self._cabeza, flags=re.S)
+
+    def pagina(self, orientacion, escala=None, alto=0, pie="", margenes=(0.25, 0.75), cortes=()):
+        """
+        Tamaño legal, centrado. Sin escala se ajusta al ancho de una página (alto: páginas de alto, 0 = las necesarias).
+        margenes: (izquierdo y derecho, superior e inferior) en pulgadas. cortes: filas tras las que empieza otra
+        página; solo valen con escala, Excel los ignora al ajustar.
+        """
+        ajuste = "" if escala else '<pageSetUpPr fitToPage="1"/>'
+        cab = re.sub(r"<pageSetUpPr[^>]*/>", "", self._cabeza)
+        if "</sheetPr>" in cab:
+            cab = cab.replace("</sheetPr>", ajuste + "</sheetPr>")
+        elif re.search(r"<sheetPr[^>]*/>", cab):
+            cab = re.sub(r"<sheetPr([^>]*)/>", lambda m: f"<sheetPr{m.group(1)}>{ajuste}</sheetPr>", cab)
+        else:
+            cab = cab.replace("<dimension", f"<sheetPr>{ajuste}</sheetPr><dimension", 1)
+        self._cabeza = cab
+        lado, borde = margenes
+        medida = f'scale="{escala}"' if escala else f'fitToWidth="1" fitToHeight="{alto}"'
+        bloque = (f'<printOptions horizontalCentered="1"/><pageMargins left="{lado}" right="{lado}" top="{borde}" '
+                  f'bottom="{borde}" header="0.2" footer="0.2"/><pageSetup paperSize="5" {medida} '
+                  f'orientation="{orientacion}"/><headerFooter scaleWithDoc="0"><oddFooter>{escape(pie)}</oddFooter></headerFooter>')
+        if cortes:
+            bloque += (f'<rowBreaks count="{len(cortes)}" manualBreakCount="{len(cortes)}">' + "".join(
+                f'<brk id="{f}" max="16383" man="1"/>' for f in cortes) + "</rowBreaks>")
+        cola = re.sub(r"<printOptions[^>]*/>|<pageSetup [^>]*/>|<headerFooter.*?</headerFooter>", "", self._cola,
+                      flags=re.S)
+        self._cola = re.sub(r"<pageMargins[^>]*/>", lambda m: bloque, cola)
+
+    def formato_condicional(self, rango, reglas):
+        """Sustituye los formatos condicionales de la hoja. reglas: [(fórmula, índice dxf)]"""
+        nuevo = f'<conditionalFormatting sqref="{rango}">' + "".join(
+            f'<cfRule type="expression" dxfId="{dxf}" priority="{i}"><formula>{escape(f)}</formula></cfRule>'
+            for i, (f, dxf) in enumerate(reglas, 1)) + "</conditionalFormatting>"
+        cola = re.sub(r"<conditionalFormatting.*?</conditionalFormatting>", "", self._cola, flags=re.S)
+        self._cola = re.sub(r"<(?:dataValidations|printOptions|pageMargins)", lambda m: nuevo + m.group(0), cola, count=1)
+
     def reemplazar(self, viejo, nuevo, en="cola"):
         """Reemplazo textual fuera de sheetData (sqref de validaciones, formatos, columnas...)."""
         if en == "cola":
@@ -261,6 +346,113 @@ class Libro:
             wb = wb.replace("<definedNames>", "<definedNames>" + nuevo, 1)
         else:
             wb = wb.replace("</sheets>", "</sheets><definedNames>" + nuevo + "</definedNames>", 1)
+        self._partes["xl/workbook.xml"] = wb.encode("utf-8")
+
+    # --- estilos ---------------------------------------------------------------
+    def _bloque(self, etiqueta, elemento):
+        """(texto del bloque, lista de elementos) de una tabla de styles.xml."""
+        bloque = re.search(rf"<{etiqueta}[ >].*?</{etiqueta}>", self._texto("xl/styles.xml"), re.S).group(0)
+        patron = rf"<{elemento}(?:\s[^>]*)?/>|<{elemento}(?:\s[^>]*[^/])?>.*?</{elemento}>"
+        return bloque, re.findall(patron, bloque, re.S)
+
+    def _guardar_bloque(self, etiqueta, bloque, elementos):
+        apertura = re.sub(r'count="\d+"', f'count="{len(elementos)}"', re.match(r"<[^>]*>", bloque).group(0))
+        nuevo = apertura + "".join(elementos) + f"</{etiqueta}>"
+        self._partes["xl/styles.xml"] = self._texto("xl/styles.xml").replace(bloque, nuevo, 1).encode("utf-8")
+
+    def _agregar(self, etiqueta, elemento, xml):
+        bloque, elementos = self._bloque(etiqueta, elemento)
+        if xml not in elementos:
+            elementos.append(xml)
+            self._guardar_bloque(etiqueta, bloque, elementos)
+        return elementos.index(xml)
+
+    def letra(self, nombre):
+        """Una sola letra, en negro. La fuente 0 no se toca: Excel mide con ella el ancho de las columnas."""
+        bloque, fuentes = self._bloque("fonts", "font")
+        for i, f in enumerate(fuentes[1:], 1):
+            f = re.sub(r"<scheme [^>]*/>", "", re.sub(r'<name val="[^"]*"/>', f'<name val="{nombre}"/>', f))
+            fuentes[i] = f.replace('rgb="FF9C6500"', 'rgb="FF000000"')
+        self._guardar_bloque("fonts", bloque, fuentes)
+        bloque, xfs = self._bloque("cellXfs", "xf")
+        # Los textos a la izquierda no deben tocar el borde
+        xfs = [re.sub(r'<alignment (?=[^>]*wrapText="1")(?=[^>]*vertical="center")(?![^>]*horizontal)',
+                      '<alignment horizontal="left" ', x) for x in xfs]
+        self._guardar_bloque("cellXfs", bloque, [
+            re.sub(r'horizontal="left"(?![^>]*indent)', 'horizontal="left" indent="1"', x) for x in xfs])
+
+    def estilos_con_formato(self, num_fmt):
+        return [i for i, x in enumerate(self._bloque("cellXfs", "xf")[1]) if f'numFmtId="{num_fmt}"' in x]
+
+    def cambiar_estilo(self, indice, formato=None, fondo=None, tam=None, alinear=None):
+        """Cambia un estilo de celda de la plantilla, en todas las celdas que lo usan."""
+        cambios = {}
+        if formato is not None:
+            st = self._texto("xl/styles.xml")
+            codigo = escape(formato, {'"': "&quot;"})
+            m = re.search(rf'<numFmt numFmtId="(\d+)" formatCode="{re.escape(codigo)}"/>', st)
+            if m:
+                cambios["numFmtId"] = m.group(1)
+            else:
+                nuevo = max([163] + [int(n) for n in re.findall(r'<numFmt numFmtId="(\d+)"', st)]) + 1
+                self._agregar("numFmts", "numFmt", f'<numFmt numFmtId="{nuevo}" formatCode="{codigo}"/>')
+                cambios["numFmtId"] = nuevo
+            cambios["applyNumberFormat"] = 1
+        if fondo is not None:
+            cambios["fillId"] = self._agregar("fills", "fill", '<fill><patternFill patternType="solid"><fgColor rgb="'
+                                              f'{fondo}"/><bgColor indexed="64"/></patternFill></fill>')
+            cambios["applyFill"] = 1
+        bloque, xfs = self._bloque("cellXfs", "xf")
+        x = xfs[indice]
+        if tam is not None:
+            fuente = self._bloque("fonts", "font")[1][int(re.search(r'fontId="(\d+)"', x).group(1))]
+            cambios["fontId"] = self._agregar("fonts", "font", re.sub(r'<sz val="[^"]*"/>', f'<sz val="{tam}"/>', fuente))
+        apertura = re.match(r"<xf[^>]*?(?=/?>)", x).group(0)
+        for k, v in cambios.items():
+            apertura = re.sub(rf'\s{k}="[^"]*"', "", apertura) + f' {k}="{v}"'
+        alineacion = re.search(r"<alignment[^>]*/>", x)
+        alineacion = alineacion.group(0) if alineacion else ""
+        if alinear is not None:
+            alineacion = "<alignment " + " ".join(f'{k}="{v}"' for k, v in alinear.items()) + "/>"
+            apertura = re.sub(r'\sapplyAlignment="[^"]*"', "", apertura) + ' applyAlignment="1"'
+        xfs[indice] = f"{apertura}>{alineacion}</xf>" if alineacion else f"{apertura}/>"
+        self._guardar_bloque("cellXfs", bloque, xfs)
+
+    # --- imágenes y vista del libro ----------------------------------------------
+    def _dibujo(self, hoja):
+        ruta = self.rutas[hoja]
+        rels = self._texto(ruta.replace("worksheets/", "worksheets/_rels/") + ".rels")
+        return "xl/drawings/" + re.search(r"drawings/(drawing\d+\.xml)", rels).group(1)
+
+    def anclar_imagenes(self, hoja, imagenes):
+        """
+        Fija cada imagen a una celda con su tamaño propio, sin deformarla.
+        {rId: (columna desde 0, fila desde 0, dx, dy, ancho, alto, recorte)}, medidas en puntos;
+        recorte: (izquierda, arriba, derecha, abajo) en % de la imagen, o None.
+        """
+        parte = self._dibujo(hoja)
+
+        def fijar(m):
+            r_id = re.search(r'r:embed="(\w+)"', m.group(0))
+            if not r_id or r_id.group(1) not in imagenes:
+                return m.group(0)
+            col, fila, dx, dy, ancho, alto, recorte = imagenes[r_id.group(1)]
+            dx, dy, ancho, alto = (round(p * 12700) for p in (dx, dy, ancho, alto))
+            cuerpo = re.sub(r"<xdr:from>.*?</xdr:from>\s*(?:<xdr:to>.*?</xdr:to>|<xdr:ext [^>]*/>)", "", m.group(2),
+                            flags=re.S)
+            cuerpo = re.sub(r'<a:ext cx="\d+" cy="\d+"', f'<a:ext cx="{ancho}" cy="{alto}"', cuerpo)
+            if recorte:
+                lados = " ".join(f'{k}="{v * 1000}"' for k, v in zip("ltrb", recorte))
+                cuerpo = re.sub(r"<a:srcRect[^>]*/>", "", cuerpo)
+                cuerpo = cuerpo.replace("<a:stretch>", f"<a:srcRect {lados}/><a:stretch>", 1)
+            return (f"<xdr:oneCellAnchor><xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{dx}</xdr:colOff><xdr:row>{fila}"
+                    f'</xdr:row><xdr:rowOff>{dy}</xdr:rowOff></xdr:from><xdr:ext cx="{ancho}" cy="{alto}"/>{cuerpo}'
+                    "</xdr:oneCellAnchor>")
+        self._partes[parte] = re.sub(r"<xdr:(oneCellAnchor|twoCellAnchor)[^>]*>(.*?)</xdr:\1>", fijar,
+                                     self._texto(parte), flags=re.S).encode("utf-8")
+
+    def abrir_en_la_primera_hoja(self):
+        wb = re.sub(r'\s(?:activeTab|firstSheet)="\d+"', "", self._texto("xl/workbook.xml"))
         self._partes["xl/workbook.xml"] = wb.encode("utf-8")
 
     def propiedades(self, **campos):
