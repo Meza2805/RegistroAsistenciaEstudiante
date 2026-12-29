@@ -59,7 +59,7 @@ class AppAsistencia:
 
     def confirmar_salida(self):
         valor = messagebox.askquestion("Salir", "¿Está seguro que desea cerrar el sistema SPAE?", icon='warning')
-        if valor == 'yes':
+        if valor == 'yes' and self._puede_salir():
             self.root.destroy()
 
     def mostrar_login(self):
@@ -133,6 +133,8 @@ class AppAsistencia:
 
     def switch_tab(self, key):
         """Manejador de cambio de pestañas"""
+        if not self._puede_salir():
+            return
         if self.current_tab in self.buttons:
             self.buttons[self.current_tab].configure(fg="#95a5a6", bg="#1e272e")
 
@@ -174,6 +176,11 @@ class AppAsistencia:
             msg_frame.pack(expand=True)
             tk.Label(msg_frame, text=f"Módulo de {key.capitalize()} en desarrollo", 
                      bg="#f1f2f6", fg="#7f8c8d", font=(tema.FUENTE, 16)).pack()
+
+    def _puede_salir(self):
+        """False si la vista actual tiene cambios sin guardar y el usuario decide quedarse."""
+        vistas = self.content_area.winfo_children() if hasattr(self, "content_area") else []
+        return all(v.puede_salir() for v in vistas if hasattr(v, "puede_salir"))
 
     def abrir_cuaderno(self, id_grupo):
         self.switch_tab("groups")

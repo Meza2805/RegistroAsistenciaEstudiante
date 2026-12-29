@@ -35,6 +35,7 @@ messagebox.showwarning = _falso("warning", "ok")
 messagebox.showerror = _falso("error", "ok")
 messagebox.askyesno = _falso("askyesno", True)
 messagebox.askquestion = _falso("askquestion", "yes")
+messagebox.askyesnocancel = _falso("askyesnocancel", True)
 
 ERRORES = []
 
@@ -181,11 +182,16 @@ def vista_asistencia(fecha):
     app.switch_tab("asistencia")
     pump()
     vista = app.content_area.winfo_children()[0]
-    vista._refrescar_grupos_lista()
-    vista.var_fecha.set(fecha)
-    vista._cargar_lista()
+    vista.tab_lista.var_fecha.set(fecha)
+    vista.tab_lista._cambio()
     pump()
-    return vista
+    return vista.tab_lista
+
+
+def tecla(widget, letra):
+    widget.canvas.focus_force()
+    widget.canvas.event_generate(f"<Key-{letra}>")
+    pump()
 
 
 g2 = db.insertar_grupo(1, 1, 1, 1, uid, "TEMP-2")
@@ -197,10 +203,28 @@ gv.var_grupo_sel.set(next(k for k, v in gv._mapa_grupos.items() if v == g))
 gv._cargar_inscripciones()
 
 av = vista_asistencia("2026-10-01")
-check("carga lista de 2 estudiantes", len(av.tree_lista.get_children()) == 2)
-av._marcar_todos("P")
-av._guardar_asistencia()
+check("carga lista de 2 estudiantes", len(av.estudiantes) == 2)
+check("la clase nueva empieza sin marcas y no deja guardar", set(av.estados.values()) == {None} and
+      str(av.btn_guardar["state"]) == "disabled")
+tecla(av, "a")
+check("una tecla marca y pasa al siguiente", list(av.estados.values())[0] == "A" or av._foco == 1)
+av._clic(0, "A")
+check("otro clic quita la marca", av.estados[av.estudiantes[0][0]] is None)
+responder = messagebox.askyesnocancel
+messagebox.askyesnocancel = lambda *a, **k: None
+app.switch_tab("home")
 pump()
+av.var_fecha.set("2026-10-09")
+av._pedir_guardar()
+check("no guarda la lista en una fecha escrita sin abrir", av.var_fecha.get() == "2026-10-01" and
+      db.obtener_sesion(g, "2026-10-01") is None and db.obtener_sesion(g, "2026-10-09") is None)
+messagebox.askyesnocancel = responder
+check("no se sale con cambios si el docente cancela", app.current_tab == "asistencia" and av.winfo_exists())
+av.marcar_resto()
+check("los demás quedan presentes", set(av.estados.values()) == {"P"} and av.lbl_total["text"] == "2 de 2")
+av.guardar()
+pump()
+check("al guardar no quedan cambios pendientes", not av.pendiente and "Guardado" in av.lbl_aviso["text"])
 ses = db.obtener_sesion(g, "2026-10-01")
 check("guarda sesión con 2 presentes", ses and [d[5] for d in db.obtener_detalle_sesion(ses[0])] == ["P", "P"])
 
@@ -210,9 +234,25 @@ gv.tree_inscritos.selection_set(str(ins_luis))
 gv._quitar_estudiante()
 pump()
 av = vista_asistencia("2026-10-01")
-check("sesión antigua sigue mostrando al estudiante dado de baja", len(av.tree_lista.get_children()) == 2)
+check("sesión antigua sigue mostrando al estudiante dado de baja", len(av.estudiantes) == 2)
 av = vista_asistencia("2026-10-02")
-check("sesión nueva muestra solo inscritos activos", len(av.tree_lista.get_children()) == 1)
+check("sesión nueva muestra solo inscritos activos", len(av.estudiantes) == 1)
+for dia in ("2026-10-05", "2026-10-06"):
+    db.registrar_asistencia(g, dia, "", uid, [(e1, "A", "Enfermedad")])
+av = vista_asistencia("2026-10-07")
+check("avisa de las faltas seguidas", av._filas[e1][3] == 2, av._filas[e1][3])
+av = vista_asistencia("2026-10-06")
+av.marcar(e1, "J")
+av.guardar()
+d6 = db.obtener_detalle_sesion(av.id_sesion)
+check("corregir conserva la observación", [(d[5], d[6]) for d in d6 if d[1] == e1] == [("J", "Enfermedad")], d6)
+av.marcar(e1, "A")
+db.eliminar_sesion(av.id_sesion)
+check("si la clase se eliminó, se guarda como nueva", av.guardar() and db.obtener_sesion(g, "2026-10-06"))
+av = vista_asistencia("2026-10-7")
+check("normaliza la fecha", av.var_fecha.get() == "2026-10-07" and av._cargado[1] == "2026-10-07")
+for dia in ("2026-10-05", "2026-10-06"):
+    db.eliminar_sesion(db.obtener_sesion(g, dia)[0])
 gv = vista_grupos(1)
 gv.tree_disponibles.selection_set(str(e2))
 gv._inscribir_estudiante()

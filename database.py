@@ -1067,6 +1067,19 @@ def obtener_detalle_sesion(id_sesion):
     return datos
 
 
+def obtener_estados_previos(id_grupo, fecha):
+    """{id_estudiante: [estados]} de las clases anteriores a la fecha, de la más reciente a la más antigua."""
+    conn = obtener_conexion()
+    filas = conn.execute('''SELECT d.id_estudiante, d.estado_asistencia
+                            FROM DetalleAsistencia d JOIN SesionesAsistencia s ON d.id_sesion = s.id_sesion
+                            WHERE s.id_grupo=? AND s.fecha < ? ORDER BY s.fecha DESC''', (id_grupo, fecha)).fetchall()
+    conn.close()
+    previas = {}
+    for id_est, estado in filas:
+        previas.setdefault(id_est, []).append(estado)
+    return previas
+
+
 def obtener_historial_grupo(id_grupo):
     """Retorna todas las sesiones de un grupo con resumen de estados."""
     conn = obtener_conexion()
