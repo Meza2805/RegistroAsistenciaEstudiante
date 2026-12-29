@@ -4,9 +4,10 @@ from tkinter import filedialog, messagebox, ttk
 import database
 from cuaderno import fechas, lista
 from views import tema, ui
+from views.calificaciones import CalificacionesTab
 from views.catalogos_view import CatalogoView
 from views.copiar_grupo import CopiarGrupo
-from views.cuaderno_view import CalificacionesTab, CuadernoTab
+from views.cuaderno_view import CuadernoTab
 from views.importar_estudiantes import ImportarEstudiantes
 from views.permisos import verificar_permiso
 
@@ -38,7 +39,7 @@ class GruposView(tk.Frame):
             self.tab_cuaderno.refrescar_si_no_hay_cambios()
 
     def puede_salir(self):
-        return self.tab_cuaderno.puede_salir()
+        return self.tab_calificaciones.puede_salir() and self.tab_cuaderno.puede_salir()
 
     def abrir_inscripciones(self, id_grupo):
         ui.Sesion.grupo = id_grupo

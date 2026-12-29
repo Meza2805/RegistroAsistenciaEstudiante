@@ -10,6 +10,7 @@ from datetime import date
 
 from cuaderno import fechas
 from cuaderno.generador import AUSENTE, PRESENTE, nota_final, resumen
+from cuaderno.notas import BASE, proyeccion
 
 MINIMOS = {"asistencia": 0.70, "retencion": 0.80, "rendimiento": 0.80, "horas": 0.90}
 NOMBRES = {"asistencia": "Asistencia", "retencion": "Retención", "rendimiento": "Rendimiento",
@@ -86,14 +87,14 @@ def _rendimiento(datos, r):
     aplicadas = [ev for ev in evaluaciones if ev["id"] in con_nota]
     if not aplicadas:
         return None, "sin_datos", "Aún no hay notas."
-    if len(aplicadas) == len(evaluaciones):
+    if len(aplicadas) == len(evaluaciones) and r["puntos_totales"] >= BASE:
         aprobados, evaluados = r["aprobados"]["total"], r["evaluados"]["total"]
         return r["rendimiento"], _nivel(r["rendimiento"], MINIMOS["rendimiento"]), \
             f"{aprobados} de {_n(evaluados, 'evaluado')} aprueban"
-    # A mitad de curso se compara lo obtenido con lo ya evaluado, no con los 100 puntos
+    # A mitad de curso (o si faltan evaluaciones por crear) se compara con lo ya evaluado, no con los 100 puntos
     posibles, total = sum(ev["puntos"] for ev in aplicadas), r["puntos_totales"]
     evaluados = [e for e in datos["estudiantes"] if any((ev["id"], e["id"]) in datos["notas"] for ev in aplicadas)]
-    van_bien = sum(1 for e in evaluados if posibles and nota_final(datos, e["id"]) / posibles * total
+    van_bien = sum(1 for e in evaluados if (proyeccion(nota_final(datos, e["id"]), posibles, total) or 0)
                    >= (datos.get("nota_minima") or 0) - 1e-9)
     valor = van_bien / len(evaluados)
     return valor, _nivel(valor, MINIMOS["rendimiento"]), \

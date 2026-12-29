@@ -2063,6 +2063,23 @@ def guardar_calificacion(id_evaluacion, id_estudiante, nota):
         conn.close()
 
 
+def guardar_calificaciones(id_evaluacion, notas):
+    """Guarda varias notas [(id_estudiante, nota)] a la vez: todas o, si alguna no es válida, ninguna."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            maximo = conn.execute("SELECT puntos FROM Evaluaciones WHERE id_evaluacion=?",
+                                  (id_evaluacion,)).fetchone()[0]
+            if not all(0 <= n <= maximo for _, n in notas):
+                return False
+            conn.executemany('''INSERT INTO Calificaciones (id_evaluacion, id_estudiante, nota) VALUES (?, ?, ?)
+                                ON CONFLICT(id_evaluacion, id_estudiante) DO UPDATE SET nota=excluded.nota''',
+                             [(id_evaluacion, e, n) for e, n in notas])
+            return True
+    finally:
+        conn.close()
+
+
 def obtener_datos_cuaderno(id_grupo):
     """Arma el diccionario que espera cuaderno.generador (ver su docstring)."""
     cuaderno = obtener_cuaderno(id_grupo) or datos_sugeridos_cuaderno(id_grupo, None)

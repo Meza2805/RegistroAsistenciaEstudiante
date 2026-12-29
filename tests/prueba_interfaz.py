@@ -266,12 +266,13 @@ ev = db.guardar_evaluacion(id_u, "Reto 1", 100)
 db.guardar_actividad(id_u, "A1. Entorno", 30, "2026-10-01", 1, None, None)
 gv = vista_grupos(2)
 ct = gv.tab_calificaciones
-check("Calificaciones muestra la evaluación", f"e{ev}" in ct.tree_notas["columns"], ct.tree_notas["columns"])
-check("Calificaciones lista los estudiantes del grupo", len(ct.tree_notas.get_children()) == 2)
+check("Calificaciones muestra la evaluación", [c[1] for c in ct._x] == [ev], ct._x)
+check("Calificaciones lista los estudiantes del grupo", len(ct.estudiantes) == 2)
 db.guardar_calificacion(ev, e1, 90)
 ct.cargar()
 pump()
-check("la nota aparece en la grilla", ct.tree_notas.set(str(e1), f"e{ev}") == "90")
+check("la nota aparece en la grilla", any(ct.c["cue", "ev"].itemcget(x, "text") == "90" for x in ct.c["cue", "ev"].find_all()
+                                       if ct.c["cue", "ev"].type(x) == "text"))
 gv.notebook.select(3)
 pump()
 cu = gv.tab_cuaderno
@@ -463,17 +464,53 @@ check("la búsqueda no exige tildes ni orden", len(tabla.tree.get_children()) ==
 ct = vista_grupos(2).tab_calificaciones
 ct.grupo.poner(g)
 ct._grupo_elegido()
-primero, segundo = ct.tree_notas.get_children()[:2]
-ct._editar_celda(primero, f"e{ev}")
-ct._editor.delete(0, tk.END)
-ct._editor.insert(0, "75,5")
-ct._mover_editor(1)
-check("Enter guarda la nota y pasa al siguiente", db.obtener_calificaciones(g).get((ev, int(primero))) == 75.5 and
-      ct._celda[0] == segundo and ct.tree_notas.set(primero, "total") == "75.5", db.obtener_calificaciones(g))
-ct._editor.delete(0, tk.END)
-ct._editor.insert(0, "101")
-check("rechaza una nota mayor que el puntaje", not ct._guardar_celda() and ultimo()[1] == "Nota inválida", ultimo())
-ct._cerrar_editor()
+def nota_de(est, evaluacion=None):
+    return db.obtener_calificaciones(g).get((evaluacion or ev, est))
+
+
+def escribir_nota(texto):
+    ct._editor.delete(0, tk.END)
+    ct._editor.insert(0, texto)
+
+
+primero, segundo = [e[0] for e in ct.estudiantes][:2]
+ct.editar(primero, ev)
+escribir_nota("75,5")
+ct.mover(0, 1)
+check("Enter guarda la nota y pasa al siguiente", nota_de(primero) == 75.5 and ct._celda == (segundo, ev) and
+      ct.r["filas"][primero]["obtenido"] == 75.5, db.obtener_calificaciones(g))
+escribir_nota("101")
+check("rechaza una nota mayor que el puntaje", not ct.guardar_celda() and "vale 100" in ct.lbl_ayuda["text"],
+      ct.lbl_ayuda["text"])
+escribir_nota("61")
+app.switch_tab("home")
+check("cambiar de pantalla guarda la nota que se estaba escribiendo", nota_de(segundo) == 61, nota_de(segundo))
+ct = vista_grupos(2).tab_calificaciones
+ct.grupo.poner(g)
+ct._grupo_elegido()
+ct.pegar("80\r\n90,5\r\n", primero, ev)
+check("pega una columna de Excel", (nota_de(primero), nota_de(segundo)) == (80, 90.5), db.obtener_calificaciones(g))
+ct.pegar("80\n900", primero, ev)
+check("no pega nada si una nota no sirve", nota_de(primero) == 80 and "línea 2" in ultimo()[2], ultimo())
+ct.pegar("1\n2\n" * 20, primero, ev)
+check("no pega más filas que estudiantes", nota_de(primero) == 80 and "solo hay" in ultimo()[2], ultimo())
+ct.editar(primero, ev)
+ct.clipboard_clear()
+ct.clipboard_append("70\n71\n")
+ct._editor.event_generate("<<Paste>>")
+check("Ctrl+V en una celda pega la columna", (nota_de(primero), nota_de(segundo)) == (70, 71), db.obtener_calificaciones(g))
+pump()
+hoja = ct.c["cue", "ev"]
+hoja.event_generate("<Button-1>", x=ct._x[0][2] + 20, y=ct.alto + 5)
+check("un clic abre la celda", ct._celda == (segundo, ev), ct._celda)
+escribir_nota("")
+ct.guardar_celda()
+check("dejarla vacía borra la nota", nota_de(segundo) is None)
+ct.cargar()
+ct.ir_a_pendiente()
+check("lleva a la nota pendiente", ct._celda == (segundo, ev), ct._celda)
+ct._cancelar()
+db.guardar_calificacion(ev, segundo, 61)
 
 cu = vista_grupos(3).tab_cuaderno
 cu.refrescar(seleccionar=g)
