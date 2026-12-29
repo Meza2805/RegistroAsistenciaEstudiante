@@ -582,6 +582,10 @@ class CuadernoTab(_BaseGrupoTab):
         if datos["fecha_inicio"] and datos["fecha_fin"] and datos["fecha_fin"] < datos["fecha_inicio"]:
             messagebox.showerror("Fechas", "La fecha de finalización es anterior a la de inicio.")
             return
+        en_uso = database.grupo_con_codigo(datos["codigo_grupo"], id_g)
+        if en_uso:
+            messagebox.showerror("Código repetido", f"El código {datos['codigo_grupo']} ya lo usa otro grupo:\n{en_uso}")
+            return
         datos["dias_clase"] = ",".join(d for d, v in self._vars_dias.items() if v.get())
         database.guardar_cuaderno(id_g, datos, self.usuario_id)
         messagebox.showinfo("Guardado", "Datos generales del cuaderno guardados.")
@@ -801,7 +805,7 @@ class CuadernoTab(_BaseGrupoTab):
         carpeta = next((c for c in (os.path.expanduser("~/Documentos"), os.path.expanduser("~/Documents"))
                         if os.path.isdir(c)), os.path.expanduser("~"))
         # Sin caracteres que Windows no admite en nombres de archivo
-        codigo = "".join("-" if c in '\\/:*?"<>|' else c for c in (datos.get("codigo_grupo") or ""))
+        codigo = "".join("-" if c in '\\/:*?"<>|' else c for c in (datos.get("temporada") or datos.get("codigo_grupo") or ""))
         nombre = f"Cuaderno Docente {codigo}".strip() + ".xlsx"
         ruta = filedialog.asksaveasfilename(title="Guardar Cuaderno Docente", initialdir=carpeta,
                                             initialfile=nombre, defaultextension=".xlsx",

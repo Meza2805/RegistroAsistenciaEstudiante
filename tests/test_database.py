@@ -207,18 +207,31 @@ class TestGruposYAsistencia(BaseTest):
         self.assertEqual(db.obtener_estudiantes_de_grupo(self.grupo)[0][7], 1)
         self.assertEqual(db.obtener_estudiantes_no_inscritos(self.grupo), [])
 
-    def test_varias_temporadas_del_mismo_curso(self):
-        self.assertTrue(db.verificar_duplicado_grupo(1, 1, 1, 1))
-        self.assertFalse(db.verificar_duplicado_grupo(1, 1, 1, 1, codigo="XIV"))
-        xiv = db.insertar_grupo(1, 1, 1, 1, self.id_admin, " XIV ")
-        self.assertIsNotNone(xiv)
-        self.assertTrue(db.verificar_duplicado_grupo(1, 1, 1, 1, codigo="xiv"))
-        self.assertFalse(db.verificar_duplicado_grupo(1, 1, 1, 1, excluir_id=xiv, codigo="XIV"))
-        self.assertIsNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "xiv"))
-        self.assertFalse(db.actualizar_grupo(self.grupo, 1, 1, 1, 1, self.id_admin, "XIV"))
-        etiquetas = [db.etiqueta_grupo(r) for r in db.obtener_todos_grupos()]
-        self.assertEqual(sorted(etiquetas), ["Matemática | Centro | 2026 | Mañana",
-                                             "XIV | Matemática | Centro | 2026 | Mañana"])
+    def test_mismo_curso_con_otra_temporada_u_otro_codigo(self):
+        def dup(**kw):
+            return db.verificar_duplicado_grupo(1, 1, 1, 1, **kw)
+        self.assertTrue(dup())
+        self.assertFalse(dup(temporada="XIV"))
+        self.assertFalse(dup(codigo="CCA-1"))
+        xiv = db.insertar_grupo(1, 1, 1, 1, self.id_admin, "", " XIV ")
+        self.assertTrue(dup(temporada="xiv"))
+        self.assertFalse(dup(temporada="XIV", excluir_id=xiv))
+        self.assertIsNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "", "xiv"))
+        self.assertFalse(db.actualizar_grupo(self.grupo, 1, 1, 1, 1, self.id_admin, "", "XIV"))
+        db.actualizar_grupo(xiv, 1, 1, 1, 1, self.id_admin, "CCA-1", "XIV")
+        self.assertEqual(sorted(db.etiqueta_grupo(r) for r in db.obtener_todos_grupos()),
+                         ["Matemática | Centro | 2026 | Mañana",
+                          "XIV Temporada | Matemática | CCA-1 | Centro | 2026 | Mañana"])
+
+    def test_codigo_de_grupo_no_se_repite(self):
+        self.assertTrue(db.actualizar_grupo(self.grupo, 1, 1, 1, 1, self.id_admin, "CCA-1"))
+        db.insertar_asignatura("Física", "F1", self.id_admin)
+        self.assertIsNone(db.insertar_grupo(2, 1, 1, 1, self.id_admin, "cca-1"))  # aunque sea otro curso
+        otro = db.insertar_grupo(2, 1, 1, 1, self.id_admin, "CCA-2")
+        self.assertFalse(db.actualizar_grupo(otro, 2, 1, 1, 1, self.id_admin, "CCA-1"))
+        self.assertIn("Matemática", db.grupo_con_codigo("CCA-1"))
+        self.assertIsNone(db.grupo_con_codigo("CCA-1", self.grupo))
+        self.assertIsNone(db.grupo_con_codigo(""))
 
     def test_inscripcion_por_error_se_elimina_solo_sin_registros(self):
         db.inscribir_estudiante(self.grupo, self.est)
@@ -232,23 +245,36 @@ class TestGruposYAsistencia(BaseTest):
         self.assertTrue(db.eliminar_inscripcion(ins))
         self.assertEqual(len(db.obtener_estudiantes_de_grupo(self.grupo)), 1)
 
-    def test_migracion_de_base_anterior(self):
-        """Una base sin Grupos.codigo se actualiza sin perder datos y deja una copia de respaldo."""
-        db.inscribir_estudiante(self.grupo, self.est)
-        db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])
-        db.guardar_cuaderno(self.grupo, {"codigo_grupo": "CCA-1"}, self.id_admin)
+    def retroceder_grupos(self, quitar):
+        """Deja la tabla Grupos como en una versión anterior, sin las columnas indicadas."""
         conn = db.obtener_conexion()
         conn.isolation_level = None
         conn.execute("PRAGMA foreign_keys = OFF")
-        viejo = (db._SQL_GRUPOS.format(tabla="Vieja").replace(", codigo)", ")"))
-        viejo = "\n".join(l for l in viejo.split("\n") if not l.strip().startswith("codigo "))
+        sql = db._SQL_GRUPOS.format(tabla="Vieja")
+        for c in quitar:
+            sql = sql.replace(f", {c}", "")
+        sql = "\n".join(l for l in sql.split("\n") if l.strip().split(" ")[0] not in quitar)
         cols = "id_grupo, id_asignatura, id_centro, id_anio, id_turno, estado, usuario_crea, fecha_creacion"
-        conn.execute(viejo)
+        cols += "" if "codigo" in quitar else ", codigo"
+        conn.execute(sql)
         conn.execute(f"INSERT INTO Vieja ({cols}) SELECT {cols} FROM Grupos")
         conn.execute("DROP TABLE Grupos")
         conn.execute("ALTER TABLE Vieja RENAME TO Grupos")
         conn.close()
 
+    def test_migracion_agrega_temporada_y_conserva_codigo(self):
+        db.actualizar_grupo(self.grupo, 1, 1, 1, 1, self.id_admin, "CCA-9")
+        self.retroceder_grupos(("temporada",))
+        db.inicializar_db()
+        self.assertEqual(db.obtener_todos_grupos()[0][18:20], ("CCA-9", ""))
+        self.assertIsNotNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "", "XIV"))
+
+    def test_migracion_de_base_anterior(self):
+        """Una base sin Grupos.codigo se actualiza sin perder datos y deja una copia de respaldo."""
+        db.inscribir_estudiante(self.grupo, self.est)
+        db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])
+        db.guardar_cuaderno(self.grupo, {"codigo_grupo": "CCA-1"}, self.id_admin)
+        self.retroceder_grupos(("codigo", "temporada"))
         db.inicializar_db()
         db.inicializar_db()  # La segunda vez no hace nada
         self.assertEqual(db.obtener_todos_grupos()[0][18], "CCA-1")

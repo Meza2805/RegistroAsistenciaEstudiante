@@ -1,6 +1,7 @@
 """Pruebas del Cuaderno Docente: datos, calificaciones y Excel generado."""
 import os
 import sys
+from datetime import date
 import tempfile
 import unittest
 import zipfile
@@ -10,7 +11,7 @@ os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = _TMP  # Linux y Windows
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
-from cuaderno import generador  # noqa: E402
+from cuaderno import fechas, generador  # noqa: E402
 from cuaderno.xlsx import Libro  # noqa: E402
 
 
@@ -84,10 +85,85 @@ class TestReglasInatec(BaseCuaderno):
         r = generador.resumen(db.obtener_datos_cuaderno(self.g))
         self.assertLessEqual(r["horas_impartidas"], 20)
 
-    def test_el_grupo_sin_codigo_toma_el_del_cuaderno(self):
+    def test_codigo_es_el_mismo_en_grupo_y_cuaderno(self):
         self.assertEqual(db.obtener_todos_grupos()[0][18], "CCA-TEST")
-        otro = db.insertar_grupo(1, 1, 1, 1, self.u, "XV")
-        self.assertEqual(db.datos_sugeridos_cuaderno(otro, self.u)["codigo_grupo"], "XV")
+        db.actualizar_grupo(self.g, 1, 1, 1, 1, self.u, "CCA-2", "XIV")
+        datos = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((datos["codigo_grupo"], datos["temporada"]), ("CCA-2", "XIV Temporada"))
+        db.guardar_cuaderno(self.g, {"codigo_grupo": "CCA-3"}, self.u)
+        self.assertEqual(db.obtener_todos_grupos()[0][18:20], ("CCA-3", "XIV"))
+        otro = db.insertar_grupo(1, 1, 1, 1, self.u, "CCA-4")
+        self.assertEqual(db.datos_sugeridos_cuaderno(otro, self.u)["codigo_grupo"], "CCA-4")
+
+
+class TestFechas(unittest.TestCase):
+    def test_feriados(self):
+        self.assertIn(date(2026, 4, 2), fechas.feriados(2026))   # Jueves Santo
+        self.assertIn(date(2027, 3, 26), fechas.feriados(2027))  # Viernes Santo
+
+    def test_calendario_salta_feriados_y_dias_sin_clase(self):
+        dias, omitidas = fechas.calendario(date(2026, 9, 8), ["Martes", "Jueves"], 4, {date(2026, 9, 10)})
+        self.assertEqual(dias, [date(2026, 9, d) for d in (8, 17, 22, 24)])
+        self.assertEqual(set(omitidas), {date(2026, 9, 10), date(2026, 9, 15)})
+        con_feriado, _ = fechas.calendario(date(2026, 9, 8), ["Martes"], 2, saltar_feriados=False)
+        self.assertEqual(con_feriado[-1], date(2026, 9, 15))
+        self.assertEqual(fechas.calendario(date(2026, 9, 8), [], 4), ([], {}))
+
+    def test_repartir_conserva_el_ritmo(self):
+        d = [date(2026, 7, n) for n in (7, 9, 14, 16)]
+        n = [date(2027, 1, x) for x in (5, 7, 12, 14)]
+        periodo = (d[0], d[-1])
+        # La segunda actividad dura dos clases (hubo sesión el 14 sin actividad nueva)
+        self.assertEqual(fechas.repartir([d[0], d[1], d[3]], d, periodo, n), [n[0], n[1], n[3]])
+        self.assertEqual(fechas.repartir([d[0], d[0], d[1]], [], periodo, n), [n[0], n[0], n[1]])
+        # Fechas de otro año, faltantes o desordenadas: reparto parejo
+        self.assertEqual(fechas.repartir([date(2025, 7, 1), d[1]], d, periodo, n), [n[0], n[2]])
+        self.assertEqual(fechas.repartir([None, d[1], d[0], None], [], periodo, n), n)
+        # Menos clases que antes: todo cabe
+        self.assertEqual(fechas.repartir(d, d, periodo, n[:2]), [n[0], n[0], n[1], n[1]])
+        self.assertEqual(fechas.repartir(d, d, periodo, []), [None] * 4)
+
+
+class TestCopiarGrupo(BaseCuaderno):
+    def copiar(self, codigo="CCA-XV", textos=True):
+        plan = db.obtener_plan(self.g)
+        return db.copiar_grupo(self.g, 1, 1, codigo, "XV", "2026-10-06", "2026-11-19", "Martes,Jueves",
+                               {plan[0][0]: "2026-10-06", plan[1][0]: "2026-10-08"}, textos, self.u)
+
+    def test_copia_plan_y_evaluaciones_sin_datos_de_la_temporada(self):
+        db.guardar_cuaderno(self.g, {"propuestas_mejora": "Más práctica"}, self.u)
+        antes = db.obtener_datos_cuaderno(self.g)
+        n = db.obtener_datos_cuaderno(self.copiar())
+        self.assertEqual([[(a["actividad"], a["horas"]) for a in u["actividades"]] for u in n["unidades"]],
+                         [[(a["actividad"], a["horas"]) for a in u["actividades"]] for u in antes["unidades"]])
+        self.assertEqual([[(e["nombre"], e["puntos"]) for e in u["evaluaciones"]] for u in n["unidades"]],
+                         [[(e["nombre"], e["puntos"]) for e in u["evaluaciones"]] for u in antes["unidades"]])
+        actividades = [a for u in n["unidades"] for a in u["actividades"]]
+        self.assertEqual([a["fecha"] for a in actividades], [date(2026, 10, 6), date(2026, 10, 8)])
+        self.assertTrue(all(a["impartida"] is a["incidencias"] is a["estrategia"] is None for a in actividades))
+        self.assertEqual((n["estudiantes"], n["sesiones"], n["notas"]), ([], [], {}))
+        self.assertEqual((n["codigo_grupo"], n["fecha_fin"], n["carga_horaria"]), ("CCA-XV", date(2026, 11, 19), 30))
+        self.assertIsNone(n["val_material"])
+        self.assertIsNone(n["val_puntaje"])
+        self.assertEqual(n["textos_repetidos"], ["propuestas_mejora"])
+        self.assertTrue(any("igual al de otro grupo" in a for a in generador.revisar(n)[1]))
+        self.assertEqual({**db.obtener_datos_cuaderno(self.g), "textos_repetidos": []}, antes)  # origen intacto
+
+    def test_sin_textos_y_con_codigo_repetido(self):
+        db.guardar_cuaderno(self.g, {"propuestas_mejora": "Más práctica"}, self.u)
+        self.assertIsNone(db.obtener_cuaderno(self.copiar(textos=False))["propuestas_mejora"])
+        grupos, unidades = len(db.obtener_todos_grupos()), db.obtener_conexion()
+        total = unidades.execute("SELECT COUNT(*) FROM UnidadesGrupo").fetchone()[0]
+        with self.assertRaises(db.sqlite3.IntegrityError):
+            self.copiar("cca-xv")
+        self.assertEqual(len(db.obtener_todos_grupos()), grupos)
+        self.assertEqual(unidades.execute("SELECT COUNT(*) FROM UnidadesGrupo").fetchone()[0], total)
+        unidades.close()
+
+    def test_otro_turno_actualiza_el_horario(self):
+        db.insertar_turno("Sabatino", "08:00", "12:00", self.u)
+        n = db.copiar_grupo(self.g, 1, 2, "", "", "2026-10-03", "2026-12-05", "Sábado", {}, True, self.u)
+        self.assertEqual(db.obtener_cuaderno(n)["horario"], "08:00 - 12:00")
 
 
 class TestDatosCuaderno(BaseCuaderno):

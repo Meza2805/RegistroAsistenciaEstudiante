@@ -52,6 +52,8 @@ def ultimo(tipo=None):
 import database as db  # noqa: E402
 import main  # noqa: E402
 import views.cuaderno_view as cv  # noqa: E402
+from views.grupos_view import FormGrupo  # noqa: E402
+from views.copiar_grupo import CopiarGrupo, siguiente_temporada  # noqa: E402
 from views import tema  # noqa: E402
 from views.login_view import LoginView, CambioPasswordObligatorio  # noqa: E402
 from views.setup_view import SetupView  # noqa: E402
@@ -256,6 +258,40 @@ cu.sub.select(3)
 cu._generar()
 pump()
 check("genera el Excel del cuaderno", os.path.exists(salida_xlsx), ultimo())
+
+gv = vista_grupos(0)
+gv.tree_grupos.selection_set(str(g))
+gv._copiar_grupo()
+pump()
+nt = next(w for w in gv.winfo_children() if isinstance(w, CopiarGrupo))
+nt.var_inicio.set("2026-11-03")
+nt.var_clases.set("4")
+nt.var_codigo.set("cca-prueba")
+nt._crear()
+check("Copiar grupo rechaza un código en uso", ultimo()[1] == "Código repetido", ultimo())
+nt.var_codigo.set("TEMP-3")
+nt.var_temporada.set("XV")
+check("sugiere la temporada siguiente", [siguiente_temporada(t) for t in ("XIII", "XIV", "XIX", "14", "")]
+      == ["XIV", "XV", "XX", "15", ""])
+pump()
+check("Copiar grupo calcula la fecha final", str(nt._fin) == "2026-11-24", nt._fin)
+nt._crear()
+pump()
+g3 = next((r[0] for r in db.obtener_todos_grupos() if r[18] == "TEMP-3"), None)
+check("crea la temporada con su plan", g3 and [p[5] for p in db.obtener_plan(g3)] == ["2026-11-03"], ultimo())
+fg = FormGrupo(gv, uid, g3)
+pump()
+check("la sede con cuaderno muestra la temporada", fg.marco_temporada.winfo_ismapped() and
+      fg.var_temporada.get() == "XV")
+db.actualizar_centro(1, "Sede Central", "UNAN", uid, genera_cuaderno=0)
+fg2 = FormGrupo(gv, uid, g3)
+pump()
+check("otras sedes no muestran la temporada", not fg2.marco_temporada.winfo_ismapped())
+db.actualizar_centro(1, "Sede Central", "UNAN", uid, genera_cuaderno=1)
+fg.destroy()
+fg2.destroy()
+pump()
+check("queda en Inscripciones con el grupo nuevo", gv.notebook.index("current") == 1 and gv._grupo_id_actual() == g3)
 
 print("7. Usuario Docente: cambio obligatorio y permisos")
 roles = {r[1]: r[0] for r in db.obtener_todos_roles()}

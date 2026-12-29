@@ -4,6 +4,7 @@ import database
 from views.permisos import verificar_permiso
 from views import tema
 from views.cuaderno_view import CalificacionesTab, CuadernoTab
+from views.copiar_grupo import CopiarGrupo
 
 
 # =============================================================================
@@ -78,6 +79,11 @@ class GruposView(tk.Frame):
                   relief="flat", cursor="hand2", padx=14, pady=6,
                   command=self._editar_grupo).pack(side="left", padx=(0, 8))
 
+        tk.Button(toolbar, text="🔁  Copiar grupo",
+                  bg="#8e44ad", fg="white", font=(tema.FUENTE, 10, "bold"),
+                  relief="flat", cursor="hand2", padx=14, pady=6,
+                  command=self._copiar_grupo).pack(side="left", padx=(0, 8))
+
         tk.Button(toolbar, text="⟳  Actualizar",
                   bg="#636e72", fg="white", font=(tema.FUENTE, 10),
                   relief="flat", cursor="hand2", padx=14, pady=6,
@@ -96,10 +102,10 @@ class GruposView(tk.Frame):
         ent.pack(side="left", padx=8, ipady=4)
 
         # Tabla
-        cols = ("ID", "Grupo", "Asignatura", "Código", "Centro", "Año", "Turno", "Alumnos", "Estado")
+        cols = ("ID", "Código de grupo", "Temporada", "Asignatura", "Cód. asig.", "Centro", "Año", "Turno", "Alumnos", "Estado")
         self.tree_grupos = ttk.Treeview(frame, columns=cols, show="headings",
                                         selectmode="browse", height=18)
-        anchos = [45, 140, 200, 80, 180, 60, 100, 70, 80]
+        anchos = [40, 145, 85, 180, 75, 160, 55, 95, 70, 85]
         for col, w in zip(cols, anchos):
             self.tree_grupos.heading(col, text=col, anchor="w")
             self.tree_grupos.column(col, width=w, anchor="w")
@@ -138,17 +144,17 @@ class GruposView(tk.Frame):
         self.tree_grupos.delete(*self.tree_grupos.get_children())
         for i, row in enumerate(self._grupos_data):
             # row: id, asig_nom, asig_cod, centro_nom, uni, anio, turno_nom, h_ini, h_fin,
-            #      estado, f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno, codigo
+            #      estado, f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno, codigo, temporada
             id_g, asig, cod, centro, uni, anio, turno, h_i, h_f, estado = row[:10]
-            codigo = row[18]
-            texto_busq = f"{codigo} {asig} {cod} {centro} {anio} {turno}".lower()
+            codigo, temporada = row[18], row[19]
+            texto_busq = f"{codigo} {database.nombre_temporada(temporada)} {asig} {cod} {centro} {anio} {turno}".lower()
             if filtro and filtro not in texto_busq:
                 continue
             total = database.contar_estudiantes_grupo(id_g)
             tag = "inactivo" if not estado else ("par" if i % 2 else "activo")
             estado_txt = "✅ Activo" if estado else "⛔ Inactivo"
             self.tree_grupos.insert("", "end", iid=str(id_g),
-                values=(id_g, codigo or "-", asig, cod, centro, anio, turno, total, estado_txt),
+                values=(id_g, codigo or "-", temporada or "-", asig, cod, centro, anio, turno, total, estado_txt),
                 tags=(tag,))
 
     def _get_grupo_seleccionado(self):
@@ -167,6 +173,23 @@ class GruposView(tk.Frame):
         id_g = self._get_grupo_seleccionado()
         if id_g:
             self._abrir_form_grupo(id_g)
+
+    def _copiar_grupo(self):
+        """Crea un grupo a partir del seleccionado, con su plan y evaluaciones en fechas nuevas."""
+        if not verificar_permiso(self.usuario_id, "grupos", "editar"):
+            return
+        id_g = self._get_grupo_seleccionado()
+        if id_g:
+            CopiarGrupo(self, self.usuario_id, id_g, self._grupo_copiado)
+
+    def _grupo_copiado(self, id_nuevo):
+        self._cargar_grupos()
+        self.tree_grupos.selection_set(str(id_nuevo))
+        self.tree_grupos.see(str(id_nuevo))
+        self.notebook.select(1)
+        self._refrescar_combo_grupos()
+        self.var_grupo_sel.set(next(k for k, v in self._mapa_grupos.items() if v == id_nuevo))
+        self._cargar_inscripciones()
 
     def _toggle_estado_grupo(self):
         if not verificar_permiso(self.usuario_id, "grupos", "eliminar"):
@@ -436,21 +459,34 @@ class FormGrupo(tk.Toplevel):
         self._cargar_catalogos()
         self._build_ui()
 
-        # Centrar ventana (el alto se ajusta al contenido y a la escala de la pantalla)
+        self._mostrar_temporada()
+        if self.editando:
+            self._precargar_datos()
+
+    def _centrar(self):
+        """El alto se ajusta al contenido y a la escala de la pantalla."""
         self.update_idletasks()
         w, h = max(480, self.winfo_reqwidth()), self.winfo_reqheight()
         sx = self.winfo_screenwidth()
         sy = self.winfo_screenheight()
         self.geometry(f"{w}x{h}+{(sx-w)//2}+{max(0, (sy-h)//2 - 20)}")
 
-        if self.editando:
-            self._precargar_datos()
+    def _mostrar_temporada(self, *_):
+        """La temporada solo aplica a sedes con Cuaderno Docente (CI Nicaragua)."""
+        id_centro = self._get_id(self.centros, self._centro_display, self.var_centro)
+        if id_centro in self.con_temporada:
+            self.marco_temporada.pack(fill="x", pady=(10, 0))
+        else:
+            self.marco_temporada.pack_forget()
+        self._centrar()
 
     def _cargar_catalogos(self):
         self.asignaturas  = [(r[0], r[1], r[2]) for r in database.obtener_todas_asignaturas() if r[3]]
         self.centros      = [(r[0], r[1], r[2]) for r in database.obtener_todos_centros()     if r[3]]
         self.anios        = [(r[0], r[1])        for r in database.obtener_todos_anios()       if r[3]]
         self.turnos       = [(r[0], r[1])        for r in database.obtener_todos_turnos()      if r[4]]
+
+        self.con_temporada = {r[0] for r in database.obtener_todos_centros() if r[8]}
 
     def _build_ui(self):
         titulo = "✏  Editar Grupo" if self.editando else "➕  Nuevo Grupo"
@@ -494,13 +530,22 @@ class FormGrupo(tk.Toplevel):
         self._turno_display = [t[1] for t in self.turnos]
         cmb(self.var_turno, self.turnos, self._turno_display)
 
-        # Código: distingue temporadas del mismo curso
-        lbl("Código del grupo  (ej. CCA-0193-10-2026)")
+        # Código oficial del grupo
+        lbl("Código de grupo  (ej. CCA-0193-10-2026)")
         self.var_codigo = tk.StringVar()
         tk.Entry(form, textvariable=self.var_codigo, font=(tema.FUENTE, 10), bg="#f1f2f6",
                  relief="flat").pack(fill="x", pady=(3, 4), ipady=5)
-        tk.Label(form, text="Necesario si ya existe el mismo curso en el mismo año y turno.",
+        tk.Label(form, text="No se repite entre grupos. Si aún no lo tiene, déjelo vacío.",
                  bg="white", fg="#636e72", font=(tema.FUENTE, 9), anchor="w").pack(fill="x")
+
+        # Temporada: solo visible en sedes con Cuaderno Docente
+        self.marco_temporada = tk.Frame(form, bg="white")
+        tk.Label(self.marco_temporada, text="Temporada  (ej. XIV)", bg="white",
+                 font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
+        self.var_temporada = tk.StringVar()
+        tk.Entry(self.marco_temporada, textvariable=self.var_temporada, font=(tema.FUENTE, 10), bg="#f1f2f6",
+                 relief="flat").pack(fill="x", pady=(3, 4), ipady=5)
+        self.var_centro.trace_add("write", self._mostrar_temporada)
 
         # Botones
         btn_frame = tk.Frame(self, bg="white", pady=10)
@@ -522,6 +567,7 @@ class FormGrupo(tk.Toplevel):
         # grupo: id, asig_nom, cod, centro, uni, anio, turno, h_i, h_f, estado, ..., id_asig, id_centro, id_anio, id_turno
         id_asig, id_centro, id_anio, id_turno = grupo[14], grupo[15], grupo[16], grupo[17]
         self.var_codigo.set(grupo[18])
+        self.var_temporada.set(grupo[19])
 
         for i, a in enumerate(self.asignaturas):
             if a[0] == id_asig:
@@ -550,6 +596,7 @@ class FormGrupo(tk.Toplevel):
         id_anio   = self._get_id(self.anios,       self._anio_display,   self.var_anio)
         id_turno  = self._get_id(self.turnos,      self._turno_display,  self.var_turno)
         codigo    = self.var_codigo.get().strip()
+        temporada = self.var_temporada.get().strip() if id_centro in self.con_temporada else ""
 
         if not all([id_asig, id_centro, id_anio, id_turno]):
             messagebox.showwarning("Campos incompletos",
@@ -557,21 +604,27 @@ class FormGrupo(tk.Toplevel):
                                    parent=self)
             return
 
+        en_uso = database.grupo_con_codigo(codigo, self.id_grupo)
+        if en_uso:
+            messagebox.showerror("Código repetido", f"El código {codigo} ya lo usa otro grupo:\n{en_uso}", parent=self)
+            return
+
         # Verificar duplicado
         if database.verificar_duplicado_grupo(id_asig, id_centro, id_anio, id_turno,
-                                              excluir_id=self.id_grupo, codigo=codigo):
+                                              excluir_id=self.id_grupo, codigo=codigo, temporada=temporada):
             messagebox.showerror("Duplicado",
-                                 "Ya existe un grupo con esa Asignatura, Centro, Año, Turno y Código.\n\n"
-                                 "Si es otra temporada del mismo curso, escriba su código de grupo.",
+                                 "Ya existe un grupo con esa Asignatura, Centro, Año y Turno.\n\n"
+                                 "Si es otro grupo del mismo curso, escriba su código"
+                                 + (" o su temporada." if id_centro in self.con_temporada else "."),
                                  parent=self)
             return
 
         if self.editando:
             ok = database.actualizar_grupo(self.id_grupo, id_asig, id_centro,
-                                           id_anio, id_turno, self.usuario_id, codigo)
+                                           id_anio, id_turno, self.usuario_id, codigo, temporada)
         else:
             ok = database.insertar_grupo(id_asig, id_centro, id_anio,
-                                         id_turno, self.usuario_id, codigo)
+                                         id_turno, self.usuario_id, codigo, temporada)
 
         if ok:
             messagebox.showinfo("Éxito", "Grupo guardado correctamente.", parent=self)

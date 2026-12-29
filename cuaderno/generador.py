@@ -21,12 +21,12 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
 """
 import os
 
+from cuaderno.fechas import DIAS
 from cuaderno.xlsx import Libro, col_a_num, num_a_col
 
 PLANTILLA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "plantillas", "cuaderno_docente_inatec.xlsx")
 
-DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 MAX_UNIDADES = 6           # Columnas F..K de "Calif. por Módulo"
 PRESENTE = {"P", "T"}      # Tardía cuenta como asistencia
 AUSENTE = {"A", "E", "J"}  # Excusa y Justificada son inasistencias (justificadas)
@@ -158,6 +158,8 @@ def revisar(datos):
                           ("propuestas_mejora", "Propuestas de mejora")]:
         if not (datos.get(campo) or "").strip():
             avisos.append(f"Informe Memoria: falta «{nombre}».")
+        elif campo in datos.get("textos_repetidos", ()):
+            avisos.append(f"Informe Memoria: «{nombre}» es igual al de otro grupo; adáptelo a esta temporada.")
     if any(datos.get(c) is None for c, _ in PREGUNTAS_VALORACION) or datos.get("val_puntaje") is None:
         avisos.append("Valoración del Curso: hay preguntas sin responder.")
     return faltan, avisos

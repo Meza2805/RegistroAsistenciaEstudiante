@@ -11,7 +11,7 @@
 ## 🚀 Funcionalidades Clave
 
 * **Gestión Multicentro:** Registra diferentes universidades o sedes (UNAN, INATEC, etc.) y asocia carnés específicos para cada estudiante en cada centro.
-* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno y código (varias temporadas del mismo curso), con inscripción y baja de estudiantes.
+* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes.
 * **Control de Asistencia:** Registro rápido de estados (Presente, Ausente, Tardía, Excusa, Justificada) con historial y resumen por sesión.
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y notas por estudiante.
 * **Cuaderno Docente INATEC:** Para sedes como CI Nicaragua, la app pide los datos que exige el formulario oficial (plan calendario, informe memoria, valoración del curso), revisa qué falta y genera el Excel con el formato oficial ya lleno.
@@ -122,6 +122,8 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
 1. En **Configuración → Sedes / Centros**, marque **«Genera Cuaderno Docente (INATEC)»** en la sede (p. ej. CI Nicaragua).
 2. Al crear un grupo de esa sede, la app ofrece completar sus datos. También están en **Grupos → 📘 Cuaderno Docente**:
    datos generales, plan calendario, informe memoria y valoración.
+   Para repetir un curso use **Grupos → 🔁 Copiar grupo**: copia plan, evaluaciones y textos, y
+   calcula las fechas según los días de clase, sin los feriados nacionales.
 3. Registre notas en **Grupos → 📝 Calificaciones** y el sexo de cada estudiante (para las estadísticas).
 4. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
    `plantillas/cuaderno_docente_inatec.xlsx` (formato oficial, sin datos personales).
@@ -160,6 +162,7 @@ RegistroAsistenciaEstudiante/
     ├── estudiantes_view.py  # Registro de estudiantes y carnets por sede
     ├── grupos_view.py       # Grupos e inscripciones
     ├── cuaderno_view.py     # Calificaciones y Cuaderno Docente
+    ├── copiar_grupo.py      # Grupo nuevo a partir de otro, con fechas recalculadas
     └── asistencia_view.py   # Toma de asistencia e historial
 ```
 
