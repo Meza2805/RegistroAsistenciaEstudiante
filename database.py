@@ -87,6 +87,66 @@ def obtener_conexion():
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
+_SQL_GRUPOS = '''CREATE TABLE IF NOT EXISTS {tabla} (
+    id_grupo INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_asignatura INTEGER NOT NULL,
+    id_centro INTEGER NOT NULL,
+    id_anio INTEGER NOT NULL,
+    id_turno INTEGER NOT NULL,
+    codigo TEXT NOT NULL DEFAULT '' COLLATE NOCASE,  -- Distingue temporadas del mismo curso
+    estado INTEGER DEFAULT 1,
+    usuario_crea INTEGER,
+    fecha_creacion TEXT,
+    usuario_modifica INTEGER,
+    fecha_modificacion TEXT,
+    FOREIGN KEY (id_asignatura) REFERENCES Asignaturas(id_asignatura),
+    FOREIGN KEY (id_centro) REFERENCES Centros(id_centro),
+    FOREIGN KEY (id_anio) REFERENCES Anios_Lectivos(id_anio),
+    FOREIGN KEY (id_turno) REFERENCES Turnos(id_turno),
+    FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario),
+    UNIQUE(id_asignatura, id_centro, id_anio, id_turno, codigo)
+)'''
+
+
+def _migrar_codigo_de_grupo():
+    """
+    Bases anteriores: agrega Grupos.codigo y lo incluye en la regla de duplicados, para admitir
+    varias temporadas del mismo curso en un año. SQLite no permite cambiar un UNIQUE, así que se
+    reconstruye la tabla. Antes se guarda una copia de la base en la misma carpeta de datos.
+    """
+    conn = obtener_conexion()
+    try:
+        if "codigo" in {fila[1] for fila in conn.execute("PRAGMA table_info(Grupos)")}:
+            return
+        ruta = f"{os.path.splitext(DB_NAME)[0]}_respaldo_{datetime.now():%Y%m%d_%H%M%S}.db"
+        copia = sqlite3.connect(ruta)
+        try:
+            conn.backup(copia)
+        finally:
+            copia.close()
+        if os.name != "nt":
+            os.chmod(ruta, 0o600)
+
+        conn.isolation_level = None  # Transacción manual: la migración se aplica completa o no se aplica
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            columnas = ("id_grupo, id_asignatura, id_centro, id_anio, id_turno, estado, usuario_crea, "
+                        "fecha_creacion, usuario_modifica, fecha_modificacion")
+            conn.execute(_SQL_GRUPOS.format(tabla="Grupos_nueva"))
+            conn.execute(f"INSERT INTO Grupos_nueva ({columnas}) SELECT {columnas} FROM Grupos")
+            conn.execute('''UPDATE Grupos_nueva SET codigo = COALESCE((SELECT TRIM(codigo_grupo) FROM CuadernoGrupo cg
+                            WHERE cg.id_grupo = Grupos_nueva.id_grupo), '')''')
+            conn.execute("DROP TABLE Grupos")
+            conn.execute("ALTER TABLE Grupos_nueva RENAME TO Grupos")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+
+
 def inicializar_db(recrear=False):
     """
     Inicializa la estructura de la base de datos.
@@ -284,24 +344,7 @@ def inicializar_db(recrear=False):
     )''')
 
     # --- TABLA: GRUPOS ---
-    cursor.execute('''CREATE TABLE IF NOT EXISTS Grupos (
-        id_grupo INTEGER PRIMARY KEY AUTOINCREMENT,
-        id_asignatura INTEGER NOT NULL,
-        id_centro INTEGER NOT NULL,
-        id_anio INTEGER NOT NULL,
-        id_turno INTEGER NOT NULL,
-        estado INTEGER DEFAULT 1,
-        usuario_crea INTEGER,
-        fecha_creacion TEXT,
-        usuario_modifica INTEGER,
-        fecha_modificacion TEXT,
-        FOREIGN KEY (id_asignatura) REFERENCES Asignaturas(id_asignatura),
-        FOREIGN KEY (id_centro) REFERENCES Centros(id_centro),
-        FOREIGN KEY (id_anio) REFERENCES Anios_Lectivos(id_anio),
-        FOREIGN KEY (id_turno) REFERENCES Turnos(id_turno),
-        FOREIGN KEY (usuario_crea) REFERENCES Usuarios(id_usuario),
-        UNIQUE(id_asignatura, id_centro, id_anio, id_turno)
-    )''')
+    cursor.execute(_SQL_GRUPOS.format(tabla="Grupos"))
 
     # --- TABLA: GRUPO_ESTUDIANTES (Inscripciones) ---
     cursor.execute('''CREATE TABLE IF NOT EXISTS GrupoEstudiantes (
@@ -432,6 +475,7 @@ def inicializar_db(recrear=False):
 
     conn.commit()
     conn.close()
+    _migrar_codigo_de_grupo()
 
 # --- SEGURIDAD ---
 MAX_INTENTOS_LOGIN = 5
@@ -1393,7 +1437,7 @@ def obtener_todos_grupos():
                t.nombre_turno, t.hora_inicio, t.hora_fin,
                g.estado, g.fecha_creacion,
                u1.username, g.fecha_modificacion, u2.username,
-               g.id_asignatura, g.id_centro, g.id_anio, g.id_turno
+               g.id_asignatura, g.id_centro, g.id_anio, g.id_turno, g.codigo
         FROM Grupos g
         JOIN Asignaturas a  ON g.id_asignatura = a.id_asignatura
         JOIN Centros c       ON g.id_centro     = c.id_centro
@@ -1401,22 +1445,28 @@ def obtener_todos_grupos():
         JOIN Turnos t        ON g.id_turno      = t.id_turno
         LEFT JOIN Usuarios u1 ON g.usuario_crea    = u1.id_usuario
         LEFT JOIN Usuarios u2 ON g.usuario_modifica = u2.id_usuario
-        ORDER BY al.etiqueta DESC, a.nombre_asignatura, c.nombre_centro
+        ORDER BY g.estado DESC, al.etiqueta DESC, a.nombre_asignatura, c.nombre_centro, g.id_grupo DESC
     ''')
     datos = cursor.fetchall()
     conn.close()
     return datos
 
 
-def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario):
+def etiqueta_grupo(row):
+    """Texto de un grupo para los selectores (row de obtener_todos_grupos). El código va primero para que no se corte."""
+    partes = [row[18], row[1], row[3], row[5], row[6]]
+    return " | ".join(str(p) for p in partes if p)
+
+
+def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo=""):
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
         cursor.execute('''INSERT INTO Grupos
-            (id_asignatura, id_centro, id_anio, id_turno, usuario_crea, fecha_creacion)
-            VALUES (?, ?, ?, ?, ?, ?)''',
-            (id_asignatura, id_centro, id_anio, id_turno, id_usuario, ahora))
+            (id_asignatura, id_centro, id_anio, id_turno, codigo, usuario_crea, fecha_creacion)
+            VALUES (?, ?, ?, ?, ?, ?, ?)''',
+            (id_asignatura, id_centro, id_anio, id_turno, (codigo or "").strip(), id_usuario, ahora))
         conn.commit()
         return cursor.lastrowid
     except sqlite3.IntegrityError:
@@ -1425,16 +1475,16 @@ def insertar_grupo(id_asignatura, id_centro, id_anio, id_turno, id_usuario):
         conn.close()
 
 
-def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_usuario):
+def actualizar_grupo(id_grupo, id_asignatura, id_centro, id_anio, id_turno, id_usuario, codigo=""):
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
         cursor.execute('''UPDATE Grupos
-            SET id_asignatura=?, id_centro=?, id_anio=?, id_turno=?,
+            SET id_asignatura=?, id_centro=?, id_anio=?, id_turno=?, codigo=?,
                 usuario_modifica=?, fecha_modificacion=?
             WHERE id_grupo=?''',
-            (id_asignatura, id_centro, id_anio, id_turno, id_usuario, ahora, id_grupo))
+            (id_asignatura, id_centro, id_anio, id_turno, (codigo or "").strip(), id_usuario, ahora, id_grupo))
         conn.commit()
         return True
     except sqlite3.IntegrityError:
@@ -1463,18 +1513,12 @@ def activar_grupo(id_grupo, id_usuario):
     conn.close()
 
 
-def verificar_duplicado_grupo(id_asignatura, id_centro, id_anio, id_turno, excluir_id=None):
+def verificar_duplicado_grupo(id_asignatura, id_centro, id_anio, id_turno, excluir_id=None, codigo=""):
+    """Dos grupos pueden compartir asignatura, sede, año y turno si tienen códigos distintos."""
     conn = obtener_conexion()
-    cursor = conn.cursor()
-    if excluir_id:
-        cursor.execute('''SELECT COUNT(*) FROM Grupos
-            WHERE id_asignatura=? AND id_centro=? AND id_anio=? AND id_turno=? AND id_grupo!=?''',
-            (id_asignatura, id_centro, id_anio, id_turno, excluir_id))
-    else:
-        cursor.execute('''SELECT COUNT(*) FROM Grupos
-            WHERE id_asignatura=? AND id_centro=? AND id_anio=? AND id_turno=?''',
-            (id_asignatura, id_centro, id_anio, id_turno))
-    res = cursor.fetchone()[0] > 0
+    res = conn.execute('''SELECT COUNT(*) FROM Grupos
+        WHERE id_asignatura=? AND id_centro=? AND id_anio=? AND id_turno=? AND codigo=? AND id_grupo!=?''',
+        (id_asignatura, id_centro, id_anio, id_turno, (codigo or "").strip(), excluir_id or 0)).fetchone()[0] > 0
     conn.close()
     return res
 
@@ -1544,6 +1588,31 @@ def desinscribir_estudiante(id_inscripcion):
     conn.close()
 
 
+def inscripcion_sin_registros(id_inscripcion):
+    """True si el estudiante no tiene asistencia ni notas en el grupo (p. ej. se inscribió por error)."""
+    conn = obtener_conexion()
+    fila = conn.execute('''
+        SELECT EXISTS(SELECT 1 FROM DetalleAsistencia da JOIN SesionesAsistencia s ON s.id_sesion = da.id_sesion
+                      WHERE s.id_grupo = ge.id_grupo AND da.id_estudiante = ge.id_estudiante)
+            OR EXISTS(SELECT 1 FROM Calificaciones c JOIN Evaluaciones e ON e.id_evaluacion = c.id_evaluacion
+                      JOIN UnidadesGrupo u ON u.id_unidad = e.id_unidad
+                      WHERE u.id_grupo = ge.id_grupo AND c.id_estudiante = ge.id_estudiante)
+        FROM GrupoEstudiantes ge WHERE ge.id_inscripcion = ?''', (id_inscripcion,)).fetchone()
+    conn.close()
+    return bool(fila) and not fila[0]
+
+
+def eliminar_inscripcion(id_inscripcion):
+    """Borra una inscripción hecha por error. No hace nada si el estudiante ya tiene asistencia o notas."""
+    if not inscripcion_sin_registros(id_inscripcion):
+        return False
+    conn = obtener_conexion()
+    conn.execute("DELETE FROM GrupoEstudiantes WHERE id_inscripcion=?", (id_inscripcion,))
+    conn.commit()
+    conn.close()
+    return True
+
+
 def contar_estudiantes_grupo(id_grupo):
     conn = obtener_conexion()
     cursor = conn.cursor()
@@ -1595,7 +1664,7 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
     """Valores iniciales para un cuaderno nuevo: del grupo, del docente y del último cuaderno de la misma sede."""
     conn = obtener_conexion()
     g = conn.execute('''SELECT a.nombre_asignatura, t.nombre_turno, t.hora_inicio, t.hora_fin,
-                               c.id_centro, c.nombre_centro, c.universidad_inst
+                               c.id_centro, c.nombre_centro, c.universidad_inst, g.codigo
                         FROM Grupos g
                         JOIN Asignaturas a ON g.id_asignatura = a.id_asignatura
                         JOIN Turnos t ON g.id_turno = t.id_turno
@@ -1611,10 +1680,10 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
     conn.close()
     datos = {campo: None for campo in CAMPOS_CUADERNO}
     if g:
-        asignatura, turno, h_ini, h_fin, _, nombre_centro, universidad = g
+        asignatura, turno, h_ini, h_fin, _, nombre_centro, universidad, codigo = g
         centro = f"{universidad} - {nombre_centro}" if universidad else nombre_centro
         datos.update(carrera_curso=asignatura, modulo_formativo=asignatura, centro_tecnologico=centro,
-                     lugar_realizacion=centro, horario=f"{h_ini} - {h_fin}")
+                     lugar_realizacion=centro, horario=f"{h_ini} - {h_fin}", codigo_grupo=codigo or None)
     if u:
         datos["docente"] = " ".join(p for p in u if p)
     datos["nota_minima"] = 60
@@ -1639,6 +1708,10 @@ def guardar_cuaderno(id_grupo, datos, id_usuario):
             conn.execute(f'''INSERT INTO CuadernoGrupo ({", ".join(columnas)})
                              VALUES ({", ".join("?" * len(columnas))})
                              ON CONFLICT(id_grupo) DO UPDATE SET {actualizar}''', valores)
+            # El grupo sin código toma el del cuaderno, para reconocerlo en los selectores
+            if (datos.get("codigo_grupo") or "").strip():
+                conn.execute("UPDATE OR IGNORE Grupos SET codigo=? WHERE id_grupo=? AND codigo=''",
+                             (datos["codigo_grupo"].strip(), id_grupo))
     finally:
         conn.close()
 

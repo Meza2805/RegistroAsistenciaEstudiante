@@ -63,19 +63,20 @@ def resumen(datos):
     aprobados = [e for e in evaluados if nota_final(datos, e["id"]) >= (datos.get("nota_minima") or 0)]
     finales = [e for e in ests if e["activo"]]
 
-    real = esperada = 0
-    for s in datos["sesiones"]:
-        for e in ests:
-            estado = s["estados"].get(e["id"])
-            if estado in PRESENTE:
-                real += 1
-                esperada += 1
-            elif estado in AUSENTE:
-                esperada += 1
+    # INATEC: esperada = estudiantes del grupo × días de clase. Los retirados siguen contando.
+    esperada = len(ests) * len(datos["sesiones"])
+    real = sum(1 for s in datos["sesiones"] for e in ests if s["estados"].get(e["id"]) in PRESENTE)
+    sin_marca = sum(1 for s in datos["sesiones"] for e in ests
+                    if e["activo"] and s["estados"].get(e["id"]) not in PRESENTE | AUSENTE)
 
     actividades = [a for u in datos["unidades"] for a in u["actividades"]]
     unidades_impartidas = sum(1 for u in datos["unidades"]
                               if u["actividades"] and all(a.get("impartida") == 1 for a in u["actividades"]))
+    horas_plan = sum(a.get("horas") or 0 for a in actividades)
+    horas_impartidas = sum(a.get("horas") or 0 for a in actividades if a.get("impartida") == 1)
+    carga = datos.get("carga_horaria") or 0
+    if carga and horas_plan > carga:  # El plan excede la carga oficial: se reporta la proporción cumplida
+        horas_impartidas = round(carga * horas_impartidas / horas_plan, 2)
     return {
         "matricula_inicial": por_sexo(ests),
         "matricula_final": por_sexo(finales),
@@ -83,11 +84,12 @@ def resumen(datos):
         "aprobados": por_sexo(aprobados),
         "asistencia_esperada": esperada,
         "asistencia_real": real,
+        "asistencia_sin_marca": sin_marca,
         "asistencia": real / esperada if esperada else None,
         "retencion": len(finales) / len(ests) if ests else None,
         "rendimiento": len(aprobados) / len(evaluados) if evaluados else None,
-        "horas_plan": sum(a.get("horas") or 0 for a in actividades),
-        "horas_impartidas": sum(a.get("horas") or 0 for a in actividades if a.get("impartida") == 1),
+        "horas_plan": horas_plan,
+        "horas_impartidas": horas_impartidas,
         "unidades_programadas": len(datos["unidades"]),
         "unidades_impartidas": unidades_impartidas,
         "puntos_totales": sum(ev["puntos"] for u in datos["unidades"] for ev in u["evaluaciones"]),
@@ -132,9 +134,14 @@ def revisar(datos):
                     avisos.append(f"Plan: «{a['actividad']}» tiene fecha fuera del período del curso.")
     if not datos["sesiones"]:
         avisos.append("No hay sesiones de asistencia registradas.")
+    if r["asistencia_sin_marca"]:
+        avisos.append(f"Asistencia: {r['asistencia_sin_marca']} marca(s) sin registrar de estudiantes activos; "
+                      "se cuentan como ausencia.")
     if datos.get("carga_horaria") and r["horas_plan"] and abs(r["horas_plan"] - datos["carga_horaria"]) > 0.01:
         avisos.append(f"Plan: las actividades suman {r['horas_plan']:g} h, pero la carga horaria es "
-                      f"{datos['carga_horaria']:g} h.")
+                      f"{datos['carga_horaria']:g} h."
+                      + (" Las horas impartidas se reportan en proporción a la carga horaria."
+                         if r["horas_plan"] > datos["carga_horaria"] else ""))
     pendientes = sum(1 for u in datos["unidades"] for a in u["actividades"] if a.get("impartida") is None)
     if pendientes:
         avisos.append(f"Plan: {pendientes} actividad(es) sin indicar si se impartieron.")
@@ -229,8 +236,7 @@ def _asistencia(lb, d):
             h.combinar(rango.format(f))
         for j, s in enumerate(sesiones):
             estado = s["estados"].get(e["id"])
-            marca = SI if estado in PRESENTE else NO if estado in AUSENTE else None
-            h.set(f"{num_a_col(c0 + j)}{f}", marca, estilo=est11.get(c0))
+            h.set(f"{num_a_col(c0 + j)}{f}", SI if estado in PRESENTE else NO, estilo=est11.get(c0))
 
     # Pie: matrícula, presentes, ausentes, promedio y promedio general
     def fila_pie(f_plantilla, f):
@@ -322,6 +328,11 @@ def _plan_calendario(lb, d):
     lb.nombre_definido("_xlnm.Print_Area", "Plan Calendario", f"'Plan Calendario'!$A$1:$L${s + 1}")
 
 
+def _suma_o_vacio(rango):
+    """Suma que queda en blanco si no hay ninguna nota: no evaluado no es lo mismo que 0."""
+    return f'IF(COUNT({rango})=0,"",SUM({rango}))'
+
+
 def _calificaciones_detalle(lb, d):
     """Hoja completa regenerada: una columna por evaluación, total por unidad y nota final."""
     h = lb.hoja("Calificaciones Detalle")
@@ -372,10 +383,11 @@ def _calificaciones_detalle(lb, d):
             for ev, c in zip(u["evaluaciones"], cols):
                 h.set(f"{num_a_col(c)}{f}", d["notas"].get((ev["id"], e["id"])), estilo=est_eval)
             ct = num_a_col(total)
-            h.set(f"{ct}{f}", None, estilo=est[11], formula=f"SUM({num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f})")
+            h.set(f"{ct}{f}", None, estilo=est[11],
+                  formula=_suma_o_vacio(f"{num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f}"))
             totales.append(f"{ct}{f}")
         h.set(f"{num_a_col(col_final)}{f}", None, estilo=est[22],
-              formula="+".join(totales) if totales else "0")
+              formula=_suma_o_vacio(",".join(totales)) if totales else '""')
         filas[e["id"]] = f
 
     if col_final > 22:
@@ -412,7 +424,7 @@ def _calif_por_modulo(lb, d, detalle, r):
         for k, u in enumerate(unidades):
             h.set(f"{num_a_col(6 + k)}{f}", None,
                   formula=f"{hoja_det}!{detalle['totales'][u['numero']]}{fila_det}")
-        h.set(f"L{f}", None, formula=f"SUM(F{f}:K{f})")
+        h.set(f"L{f}", None, formula=_suma_o_vacio(f"F{f}:K{f}"))
     ultima = 14 + len(d["estudiantes"])
 
     def copiar(f_plantilla, f):

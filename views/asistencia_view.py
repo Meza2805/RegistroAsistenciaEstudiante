@@ -186,11 +186,11 @@ class AsistenciaView(tk.Frame):
             if not row[9]:  # solo activos
                 continue
             id_g = row[0]
-            label = f"{row[1]} | {row[3]} | {row[5]} | {row[6]}"
+            label = database.etiqueta_grupo(row)
             opciones.append(label)
             self._mapa_grupos_lista[label] = id_g
         self.cmb_grupo_lista["values"] = opciones
-        if opciones:
+        if opciones and self.var_grupo_lista.get() not in self._mapa_grupos_lista:
             self.cmb_grupo_lista.current(0)
 
     def _grupo_id_lista(self):
@@ -451,11 +451,11 @@ class AsistenciaView(tk.Frame):
         opciones = []
         for row in grupos:
             id_g  = row[0]
-            label = f"{row[1]} | {row[3]} | {row[5]} | {row[6]}"
+            label = database.etiqueta_grupo(row)
             opciones.append(label)
             self._mapa_grupos_hist[label] = id_g
         self.cmb_grupo_hist["values"] = opciones
-        if opciones:
+        if opciones and self.var_grupo_hist.get() not in self._mapa_grupos_hist:
             self.cmb_grupo_hist.current(0)
 
     def _cargar_historial(self):

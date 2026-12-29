@@ -6,7 +6,7 @@ import unittest
 import zipfile
 
 _TMP = tempfile.mkdtemp(prefix="spae_tests_cuaderno_")
-os.environ["XDG_DATA_HOME"] = _TMP
+os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = _TMP  # Linux y Windows
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
@@ -61,6 +61,33 @@ class BaseCuaderno(unittest.TestCase):
                      fecha_inicio="2026-07-07", fecha_fin="2026-08-20", dias_clase="Martes,Jueves",
                      val_material=1, val_fungible=0, val_puntaje=9)
         db.guardar_cuaderno(self.g, datos, self.u)
+
+
+class TestReglasInatec(BaseCuaderno):
+    def test_retirado_sigue_contando_en_la_asistencia(self):
+        antes = generador.resumen(db.obtener_datos_cuaderno(self.g))
+        # Clase nueva: el retirado ya no aparece en la lista
+        db.registrar_asistencia(self.g, "2026-08-25", "", self.u, [(e, "P", "") for e in self.ests[:-1]])
+        datos = db.obtener_datos_cuaderno(self.g)
+        r = generador.resumen(datos)
+        self.assertEqual(r["asistencia_esperada"], self.N_EST * (len(self.FECHAS) + 1))
+        self.assertEqual(r["asistencia_real"], antes["asistencia_real"] + self.N_EST - 1)
+        self.assertEqual(r["asistencia_sin_marca"], 0)
+        ruta = os.path.join(self.dir, "r.xlsx")
+        generador.generar(datos, ruta)
+        self.assertIn("❌", Libro(ruta).texto("Asistencia", f"AK{10 + self.N_EST}"))
+
+    def test_horas_impartidas_no_superan_la_carga(self):
+        db.guardar_cuaderno(self.g, {"carga_horaria": 20}, self.u)  # el plan suma 30 h, 15 impartidas
+        self.assertEqual(generador.resumen(db.obtener_datos_cuaderno(self.g))["horas_impartidas"], 10)
+        db.guardar_actividad(self.u2, "A3. Extra", 10, None, 1, None, None)
+        r = generador.resumen(db.obtener_datos_cuaderno(self.g))
+        self.assertLessEqual(r["horas_impartidas"], 20)
+
+    def test_el_grupo_sin_codigo_toma_el_del_cuaderno(self):
+        self.assertEqual(db.obtener_todos_grupos()[0][18], "CCA-TEST")
+        otro = db.insertar_grupo(1, 1, 1, 1, self.u, "XV")
+        self.assertEqual(db.datos_sugeridos_cuaderno(otro, self.u)["codigo_grupo"], "XV")
 
 
 class TestDatosCuaderno(BaseCuaderno):
@@ -170,7 +197,7 @@ class TestExcelGenerado(BaseCuaderno):
         self.assertEqual(self.texto("Calificaciones Detalle", "H1"), "Unidad I")
         self.assertEqual(self.texto("Calificaciones Detalle", "H2"), "Reto 1 (40 Puntos)")
         self.assertEqual(self.texto("Calificaciones Detalle", "J2"), "Proyecto (60 Puntos)")
-        self.assertEqual(self.formula("Calificaciones Detalle", "L3"), "I3+K3")
+        self.assertEqual(self.formula("Calificaciones Detalle", "L3"), 'IF(COUNT(I3,K3)=0,"",SUM(I3,K3))')
         fila_stats = 14 + self.N_EST + 2 + 2  # título + encabezado
         self.assertEqual(self.texto("Calif. por Módulo", f"A{fila_stats}"), "Matrícula Inicial")
         self.assertEqual(self.formula("Informe Memoria", "B14"), f"'Calif. por Módulo'!C{fila_stats}")

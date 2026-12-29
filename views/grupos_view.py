@@ -96,10 +96,10 @@ class GruposView(tk.Frame):
         ent.pack(side="left", padx=8, ipady=4)
 
         # Tabla
-        cols = ("ID", "Asignatura", "Código", "Centro", "Año", "Turno", "Alumnos", "Estado")
+        cols = ("ID", "Grupo", "Asignatura", "Código", "Centro", "Año", "Turno", "Alumnos", "Estado")
         self.tree_grupos = ttk.Treeview(frame, columns=cols, show="headings",
                                         selectmode="browse", height=18)
-        anchos = [45, 200, 80, 180, 70, 110, 70, 80]
+        anchos = [45, 140, 200, 80, 180, 60, 100, 70, 80]
         for col, w in zip(cols, anchos):
             self.tree_grupos.heading(col, text=col, anchor="w")
             self.tree_grupos.column(col, width=w, anchor="w")
@@ -121,7 +121,7 @@ class GruposView(tk.Frame):
 
         # Botón toggle estado (clic derecho / botón inferior)
         btn_frame = tk.Frame(frame, bg="white")
-        btn_frame.pack(fill="x", padx=15, pady=(0, 10))
+        btn_frame.pack(side="bottom", fill="x", padx=15, pady=(0, 10), before=self.tree_grupos)
         tk.Button(btn_frame, text="🔴  Desactivar / 🟢  Activar seleccionado",
                   bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 9),
                   relief="flat", cursor="hand2", padx=12, pady=5,
@@ -138,16 +138,17 @@ class GruposView(tk.Frame):
         self.tree_grupos.delete(*self.tree_grupos.get_children())
         for i, row in enumerate(self._grupos_data):
             # row: id, asig_nom, asig_cod, centro_nom, uni, anio, turno_nom, h_ini, h_fin,
-            #      estado, f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno
+            #      estado, f_crea, u_crea, f_mod, u_mod, id_asig, id_centro, id_anio, id_turno, codigo
             id_g, asig, cod, centro, uni, anio, turno, h_i, h_f, estado = row[:10]
-            texto_busq = f"{asig} {cod} {centro} {anio} {turno}".lower()
+            codigo = row[18]
+            texto_busq = f"{codigo} {asig} {cod} {centro} {anio} {turno}".lower()
             if filtro and filtro not in texto_busq:
                 continue
             total = database.contar_estudiantes_grupo(id_g)
             tag = "inactivo" if not estado else ("par" if i % 2 else "activo")
             estado_txt = "✅ Activo" if estado else "⛔ Inactivo"
             self.tree_grupos.insert("", "end", iid=str(id_g),
-                values=(id_g, asig, cod, centro, anio, turno, total, estado_txt),
+                values=(id_g, codigo or "-", asig, cod, centro, anio, turno, total, estado_txt),
                 tags=(tag,))
 
     def _get_grupo_seleccionado(self):
@@ -204,7 +205,7 @@ class GruposView(tk.Frame):
 
         self.var_grupo_sel = tk.StringVar()
         self.cmb_grupo = ttk.Combobox(sel_frame, textvariable=self.var_grupo_sel,
-                                       state="readonly", width=55,
+                                       state="readonly", width=70,
                                        font=(tema.FUENTE, 10))
         self.cmb_grupo.pack(side="left", padx=10)
         self.cmb_grupo.bind("<<ComboboxSelected>>", lambda e: self._cargar_inscripciones())
@@ -308,13 +309,13 @@ class GruposView(tk.Frame):
         self._mapa_grupos = {}
         opciones = []
         for row in grupos:
-            id_g, asig, cod, centro, uni, anio, turno = row[0], row[1], row[2], row[3], row[4], row[5], row[6]
-            label = f"{asig} | {centro} | {anio} | {turno}"
+            label = database.etiqueta_grupo(row)
             opciones.append(label)
-            self._mapa_grupos[label] = id_g
+            self._mapa_grupos[label] = row[0]
         self.cmb_grupo["values"] = opciones
         if opciones:
-            self.cmb_grupo.current(0)
+            if self.var_grupo_sel.get() not in self._mapa_grupos:  # Conserva el grupo elegido
+                self.cmb_grupo.current(0)
             self._cargar_inscripciones()
 
     def _grupo_id_actual(self):
@@ -381,9 +382,23 @@ class GruposView(tk.Frame):
             messagebox.showwarning("Atención", "Seleccione un estudiante inscrito para quitar.")
             return
         id_ins = int(sel[0])
-        if messagebox.askyesno("Confirmar", "¿Desea quitar este estudiante del grupo?\nSu historial de asistencia no se borrará."):
+        if database.inscripcion_sin_registros(id_ins):
+            por_error = messagebox.askyesnocancel(
+                "Quitar del grupo",
+                "Este estudiante no tiene asistencia ni notas en el grupo.\n\n¿Lo inscribió por error?\n\n"
+                "Sí: se elimina la inscripción y no cuenta en la matrícula.\n"
+                "No: queda como retirado y cuenta en la matrícula inicial, la asistencia y la retención.")
+            if por_error is None:
+                return
+            if por_error:
+                database.eliminar_inscripcion(id_ins)
+            else:
+                database.desinscribir_estudiante(id_ins)
+        elif messagebox.askyesno("Confirmar", "¿Desea dar de baja a este estudiante?\n"
+                                 "Su historial no se borra. En el Cuaderno Docente, las clases siguientes "
+                                 "cuentan como ausencia, como pide INATEC."):
             database.desinscribir_estudiante(id_ins)
-            self._cargar_inscripciones()
+        self._cargar_inscripciones()
 
     def _on_tab_change(self, event):
         tab = self.notebook.index(self.notebook.select())
@@ -418,14 +433,15 @@ class FormGrupo(tk.Toplevel):
         self.grab_set()
         self.focus_force()
 
-        # Centrar ventana
-        w, h = 480, 360
-        sx = self.winfo_screenwidth()
-        sy = self.winfo_screenheight()
-        self.geometry(f"{w}x{h}+{(sx-w)//2}+{(sy-h)//2}")
-
         self._cargar_catalogos()
         self._build_ui()
+
+        # Centrar ventana (el alto se ajusta al contenido y a la escala de la pantalla)
+        self.update_idletasks()
+        w, h = max(480, self.winfo_reqwidth()), self.winfo_reqheight()
+        sx = self.winfo_screenwidth()
+        sy = self.winfo_screenheight()
+        self.geometry(f"{w}x{h}+{(sx-w)//2}+{max(0, (sy-h)//2 - 20)}")
 
         if self.editando:
             self._precargar_datos()
@@ -478,6 +494,14 @@ class FormGrupo(tk.Toplevel):
         self._turno_display = [t[1] for t in self.turnos]
         cmb(self.var_turno, self.turnos, self._turno_display)
 
+        # Código: distingue temporadas del mismo curso
+        lbl("Código del grupo  (ej. CCA-0193-10-2026)")
+        self.var_codigo = tk.StringVar()
+        tk.Entry(form, textvariable=self.var_codigo, font=(tema.FUENTE, 10), bg="#f1f2f6",
+                 relief="flat").pack(fill="x", pady=(3, 4), ipady=5)
+        tk.Label(form, text="Necesario si ya existe el mismo curso en el mismo año y turno.",
+                 bg="white", fg="#636e72", font=(tema.FUENTE, 9), anchor="w").pack(fill="x")
+
         # Botones
         btn_frame = tk.Frame(self, bg="white", pady=10)
         btn_frame.pack(fill="x", padx=35)
@@ -497,6 +521,7 @@ class FormGrupo(tk.Toplevel):
             return
         # grupo: id, asig_nom, cod, centro, uni, anio, turno, h_i, h_f, estado, ..., id_asig, id_centro, id_anio, id_turno
         id_asig, id_centro, id_anio, id_turno = grupo[14], grupo[15], grupo[16], grupo[17]
+        self.var_codigo.set(grupo[18])
 
         for i, a in enumerate(self.asignaturas):
             if a[0] == id_asig:
@@ -524,6 +549,7 @@ class FormGrupo(tk.Toplevel):
         id_centro = self._get_id(self.centros,     self._centro_display, self.var_centro)
         id_anio   = self._get_id(self.anios,       self._anio_display,   self.var_anio)
         id_turno  = self._get_id(self.turnos,      self._turno_display,  self.var_turno)
+        codigo    = self.var_codigo.get().strip()
 
         if not all([id_asig, id_centro, id_anio, id_turno]):
             messagebox.showwarning("Campos incompletos",
@@ -533,18 +559,19 @@ class FormGrupo(tk.Toplevel):
 
         # Verificar duplicado
         if database.verificar_duplicado_grupo(id_asig, id_centro, id_anio, id_turno,
-                                              excluir_id=self.id_grupo):
+                                              excluir_id=self.id_grupo, codigo=codigo):
             messagebox.showerror("Duplicado",
-                                 "Ya existe un grupo con esa combinación de\nAsignatura, Centro, Año y Turno.",
+                                 "Ya existe un grupo con esa Asignatura, Centro, Año, Turno y Código.\n\n"
+                                 "Si es otra temporada del mismo curso, escriba su código de grupo.",
                                  parent=self)
             return
 
         if self.editando:
             ok = database.actualizar_grupo(self.id_grupo, id_asig, id_centro,
-                                           id_anio, id_turno, self.usuario_id)
+                                           id_anio, id_turno, self.usuario_id, codigo)
         else:
             ok = database.insertar_grupo(id_asig, id_centro, id_anio,
-                                         id_turno, self.usuario_id)
+                                         id_turno, self.usuario_id, codigo)
 
         if ok:
             messagebox.showinfo("Éxito", "Grupo guardado correctamente.", parent=self)

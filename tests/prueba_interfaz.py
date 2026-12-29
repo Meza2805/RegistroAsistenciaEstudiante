@@ -12,7 +12,7 @@ import tempfile
 import traceback
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="spae_ui_")
+os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp(prefix="spae_ui_")  # Linux y Windows
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -184,6 +184,14 @@ def vista_asistencia(fecha):
     pump()
     return vista
 
+
+g2 = db.insertar_grupo(1, 1, 1, 1, uid, "TEMP-2")
+gv = vista_grupos(1)
+check("dos temporadas del mismo curso se distinguen", set(gv._mapa_grupos.values()) == {g, g2}, gv._mapa_grupos)
+db.desactivar_grupo(g2, uid)
+gv = vista_grupos(1)
+gv.var_grupo_sel.set(next(k for k, v in gv._mapa_grupos.items() if v == g))
+gv._cargar_inscripciones()
 
 av = vista_asistencia("2026-10-01")
 check("carga lista de 2 estudiantes", len(av.tree_lista.get_children()) == 2)

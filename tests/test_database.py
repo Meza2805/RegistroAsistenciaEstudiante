@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 # Aislar los datos ANTES de importar database (al importarse crea la base)
 _TMP = tempfile.mkdtemp(prefix="spae_tests_")
-os.environ["XDG_DATA_HOME"] = _TMP
+os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = _TMP  # Linux y Windows
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
@@ -47,6 +47,7 @@ class TestPrimerArranque(BaseTest):
     def test_no_existe_usuario_semilla(self):
         self.assertIsNone(db.login_usuario("RafaelTeach", "cualquiera"))
 
+    @unittest.skipIf(os.name == "nt", "Windows no usa permisos POSIX")
     def test_permisos_de_archivo(self):
         self.assertEqual(stat.S_IMODE(os.stat(db.DB_NAME).st_mode), 0o600)
 
@@ -205,6 +206,62 @@ class TestGruposYAsistencia(BaseTest):
         self.assertTrue(db.inscribir_estudiante(self.grupo, self.est))
         self.assertEqual(db.obtener_estudiantes_de_grupo(self.grupo)[0][7], 1)
         self.assertEqual(db.obtener_estudiantes_no_inscritos(self.grupo), [])
+
+    def test_varias_temporadas_del_mismo_curso(self):
+        self.assertTrue(db.verificar_duplicado_grupo(1, 1, 1, 1))
+        self.assertFalse(db.verificar_duplicado_grupo(1, 1, 1, 1, codigo="XIV"))
+        xiv = db.insertar_grupo(1, 1, 1, 1, self.id_admin, " XIV ")
+        self.assertIsNotNone(xiv)
+        self.assertTrue(db.verificar_duplicado_grupo(1, 1, 1, 1, codigo="xiv"))
+        self.assertFalse(db.verificar_duplicado_grupo(1, 1, 1, 1, excluir_id=xiv, codigo="XIV"))
+        self.assertIsNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "xiv"))
+        self.assertFalse(db.actualizar_grupo(self.grupo, 1, 1, 1, 1, self.id_admin, "XIV"))
+        etiquetas = [db.etiqueta_grupo(r) for r in db.obtener_todos_grupos()]
+        self.assertEqual(sorted(etiquetas), ["Matemática | Centro | 2026 | Mañana",
+                                             "XIV | Matemática | Centro | 2026 | Mañana"])
+
+    def test_inscripcion_por_error_se_elimina_solo_sin_registros(self):
+        db.inscribir_estudiante(self.grupo, self.est)
+        ins = db.obtener_estudiantes_de_grupo(self.grupo)[0][0]
+        db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "A", "")])
+        self.assertFalse(db.eliminar_inscripcion(ins))
+        self.assertEqual(len(db.obtener_estudiantes_de_grupo(self.grupo)), 1)
+        otro = db.insertar_estudiante("002", "Luis", "Gómez", "", "", "", self.id_admin)
+        db.inscribir_estudiante(self.grupo, otro)
+        ins = next(r[0] for r in db.obtener_estudiantes_de_grupo(self.grupo) if r[1] == otro)
+        self.assertTrue(db.eliminar_inscripcion(ins))
+        self.assertEqual(len(db.obtener_estudiantes_de_grupo(self.grupo)), 1)
+
+    def test_migracion_de_base_anterior(self):
+        """Una base sin Grupos.codigo se actualiza sin perder datos y deja una copia de respaldo."""
+        db.inscribir_estudiante(self.grupo, self.est)
+        db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])
+        db.guardar_cuaderno(self.grupo, {"codigo_grupo": "CCA-1"}, self.id_admin)
+        conn = db.obtener_conexion()
+        conn.isolation_level = None
+        conn.execute("PRAGMA foreign_keys = OFF")
+        viejo = (db._SQL_GRUPOS.format(tabla="Vieja").replace(", codigo)", ")"))
+        viejo = "\n".join(l for l in viejo.split("\n") if not l.strip().startswith("codigo "))
+        cols = "id_grupo, id_asignatura, id_centro, id_anio, id_turno, estado, usuario_crea, fecha_creacion"
+        conn.execute(viejo)
+        conn.execute(f"INSERT INTO Vieja ({cols}) SELECT {cols} FROM Grupos")
+        conn.execute("DROP TABLE Grupos")
+        conn.execute("ALTER TABLE Vieja RENAME TO Grupos")
+        conn.close()
+
+        db.inicializar_db()
+        db.inicializar_db()  # La segunda vez no hace nada
+        self.assertEqual(db.obtener_todos_grupos()[0][18], "CCA-1")
+        self.assertEqual(len(db.obtener_estudiantes_de_grupo(self.grupo)), 1)
+        self.assertEqual(len(db.obtener_historial_grupo(self.grupo)), 1)
+        self.assertIsNotNone(db.insertar_grupo(1, 1, 1, 1, self.id_admin, "CCA-2"))
+        conn = db.obtener_conexion()
+        self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        conn.close()
+        base = os.path.splitext(os.path.basename(db.DB_NAME))[0]
+        copias = [f for f in os.listdir(os.path.dirname(db.DB_NAME)) if f.startswith(base + "_respaldo_")]
+        self.assertEqual(len(copias), 1)
 
     def test_registrar_asistencia_y_corregir(self):
         id_s = db.registrar_asistencia(self.grupo, "2026-10-16", "", self.id_admin, [(self.est, "P", "")])

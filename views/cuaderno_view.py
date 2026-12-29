@@ -41,11 +41,6 @@ def _numero(texto):
     return float(texto) if texto else None
 
 
-def _etiqueta_grupo(row):
-    # row de obtener_todos_grupos: id, asig, cod, centro, uni, anio, turno, ...
-    return f"{row[1]} | {row[3]} | {row[5]} | {row[6]}"
-
-
 # =============================================================================
 # DIÁLOGO DE FORMULARIO GENÉRICO
 # =============================================================================
@@ -179,7 +174,7 @@ class _BaseGrupoTab(tk.Frame):
                 continue  # solo grupos activos
             if self.solo_cuaderno and not database.grupo_genera_cuaderno(row[0]):
                 continue
-            self._mapa[_etiqueta_grupo(row)] = row[0]
+            self._mapa[database.etiqueta_grupo(row)] = row[0]
         self.cmb_grupo["values"] = list(self._mapa)
         etiqueta = next((k for k, v in self._mapa.items() if v == anterior), None)
         if etiqueta is None and self._mapa:
@@ -339,12 +334,13 @@ class CalificacionesTab(_BaseGrupoTab):
         for r in database.obtener_estudiantes_de_grupo(id_g):
             id_est, activo = r[1], r[7]
             valores = [f"{r[3]} {r[4]}"]
-            suma = 0
+            puestas = []
             for e in self._evaluaciones:
                 n = notas.get((e[0], id_est))
                 valores.append("" if n is None else f"{n:g}")
-                suma += n or 0
-            valores.append(f"{suma:g}")
+                if n is not None:
+                    puestas.append(n)
+            valores.append(f"{sum(puestas):g}" if puestas else "")  # Sin notas no es lo mismo que 0
             self.tree_notas.insert("", "end", iid=str(id_est), values=valores,
                                    tags=() if activo else ("retirado",))
 
