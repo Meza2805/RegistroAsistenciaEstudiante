@@ -1981,6 +1981,16 @@ def guardar_actividad(id_unidad, actividad, horas, fecha, impartida, incidencias
         conn.close()
 
 
+def marcar_impartidas(ids, impartida):
+    """Marca varias actividades del plan: 1 (Sí), 0 (No) o None (sin indicar)."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            conn.executemany("UPDATE PlanActividades SET impartida=? WHERE id_actividad=?", [(impartida, i) for i in ids])
+    finally:
+        conn.close()
+
+
 def eliminar_actividad(id_actividad):
     conn = obtener_conexion()
     try:

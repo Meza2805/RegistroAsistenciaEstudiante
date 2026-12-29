@@ -291,7 +291,8 @@ cu.var_puntaje.set("9")
 cu._guardar_informe()
 pump()
 check("guarda informe y valoración", db.obtener_cuaderno(g)["val_puntaje"] == 9)
-cu.sub.select(3)
+cu.ir("revisar")
+check("se puede generar sin obligatorios pendientes", str(cu.btn_generar["state"]) == "normal", cu._pendientes)
 cu._generar()
 pump()
 check("genera el Excel del cuaderno", os.path.exists(salida_xlsx), ultimo())
@@ -352,8 +353,32 @@ cu._proponer_borrador()
 pump()
 check("propone el borrador del informe", "matriculados" in cu._txt_concl["concl_asistencia"].get("1.0", tk.END),
       ultimo())
-cu._revisar()
-check("la revisión muestra los mínimos", "Mínimos de INATEC" in cu.txt_revision.get("1.0", tk.END))
+cu.guardar()
+check("guardar guarda también el informe", "matriculados" in db.obtener_cuaderno(g)["concl_asistencia"])
+
+
+def textos(w):
+    return ([w["text"]] if isinstance(w, (tk.Label, tk.Button)) else []) + [t for h in w.winfo_children() for t in textos(h)]
+
+
+cu.ir("revisar")
+check("la revisión muestra los mínimos y lo que falta", {"Mínimos de INATEC", "Asistencia"} <= set(textos(cu.revision)) and
+      any("Corregir" in t for t in textos(cu.revision)), textos(cu.revision))
+for p in cu._pendientes:
+    check(f"se puede ir a corregir: {p['paso']}", cu._destino(p["paso"]) is not None)
+cu._vars_datos["fecha_fin"][0].set("31/10/2026")
+check("una fecha mal escrita no se guarda y se señala", not cu.guardar() and cu.paso == "datos" and
+      "31/10/2026" in cu.lbl_pie["text"], cu.lbl_pie["text"])
+cu.cargar()
+act = db.guardar_actividad(id_u, "A2. Con lista", 2, db.obtener_historial_grupo(g)[0][1], None, None, None)
+cu.cargar_unidades()
+check("reconoce las clases dadas por su lista", cu._con_asistencia() == [act], cu._con_asistencia())
+cu.marcar_con_asistencia()
+check("marca las clases dadas", next(p[6] for p in db.obtener_plan(g) if p[0] == act) == 1)
+db.eliminar_actividad(act)
+cu.cargar_unidades()
+cu.corregir("carnet")
+check("Corregir lleva a la sección de carnets", app.current_tab == "estudiantes", app.current_tab)
 app.switch_tab("home")
 pump()
 hv = app.content_area.winfo_children()[0]

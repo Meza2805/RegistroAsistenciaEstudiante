@@ -7,9 +7,9 @@ import database
 from cuaderno import fechas, minimos
 from cuaderno.generador import PRESENTE, resumen
 from views import tema, ui
+from views.indicadores import COLORES, barra, indicador
 from views.permisos import tiene_permiso
 
-COLORES = {"ok": tema.EXITO, "riesgo": tema.AVISO, "bajo": tema.PELIGRO, "sin_datos": "#b2bec3", "neutro": tema.PRIMARIO}
 SIMBOLOS = {"ok": "✔", "riesgo": "⚠", "bajo": "✖", "sin_datos": "·"}
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
          "diciembre"]
@@ -138,7 +138,7 @@ class HomeView(tk.Frame):
         ui.ayuda(cab, "  ·  ".join(p for p in (g[18], g[3], g[6], _n(activos, "estudiante"), self._avance(datos, etapa))
                                    if p), font=(tema.FUENTE, 10)).pack(anchor="w")
         if etapa["total"] and etapa["dadas"]:
-            self._barra(c, etapa["dadas"] / etapa["total"], tema.PRIMARIO, alto=4).pack(fill="x", pady=(8, 0))
+            barra(c, etapa["dadas"] / etapa["total"], tema.PRIMARIO, alto=4).pack(fill="x", pady=(8, 0))
 
         if con_minimos or datos["sesiones"]:
             fila = tk.Frame(c, bg="white")
@@ -148,7 +148,7 @@ class HomeView(tk.Frame):
             visibles = indicadores or [{"nombre": "Asistencia", "valor": resumen(datos)["asistencia"], "minimo": None,
                                         "nivel": "neutro"}]
             for k, i in enumerate(visibles):
-                self._indicador(fila, i).grid(row=0, column=k, sticky="new", padx=(0, 24))
+                indicador(fila, i).grid(row=0, column=k, sticky="new", padx=(0, 24))
             if datos["sesiones"]:
                 k = len(visibles)
                 self._grafico(fila, datos, con_minimos).grid(row=0, column=k, sticky="new")
@@ -239,34 +239,6 @@ class HomeView(tk.Frame):
         d.mostrar(ancho=tema.px(380))
 
     # --- gráficos ---
-    @staticmethod
-    def _barra(parent, valor, color, minimo=None, alto=6):
-        barra = tk.Canvas(parent, height=alto + (6 if minimo else 0), width=80, bg="white", highlightthickness=0)
-
-        def dibujar(e):
-            y = 3 if minimo else 0
-            barra.delete("all")
-            barra.create_rectangle(0, y, e.width, y + alto, fill="#ecf0f1", width=0)
-            barra.create_rectangle(0, y, e.width * min(valor or 0, 1), y + alto, fill=color, width=0)
-            if minimo:
-                barra.create_line(e.width * minimo, 0, e.width * minimo, alto + 6, fill="#2d3436", width=2)
-        barra.bind("<Configure>", dibujar)
-        return barra
-
-    def _indicador(self, parent, i):
-        """Nombre, valor y barra con una marca en el mínimo."""
-        f = tk.Frame(parent, bg="white")
-        color = COLORES[i["nivel"]]
-        cab = tk.Frame(f, bg="white")
-        cab.pack(fill="x")
-        ui.ayuda(cab, i["nombre"]).pack(side="left")
-        if i["minimo"]:
-            ui.ayuda(cab, f"mín. {minimos.pct(i['minimo'])}", font=(tema.FUENTE, 8)).pack(side="right")
-        tk.Label(f, text=minimos.pct(i["valor"]), bg="white", fg=tema.GRIS if i["nivel"] == "sin_datos" else color,
-                 font=(tema.FUENTE, 15, "bold"), anchor="w").pack(fill="x")
-        self._barra(f, i["valor"], color, i["minimo"]).pack(fill="x")
-        return f
-
     @staticmethod
     def _grafico(parent, datos, con_minimos):
         """Asistencia de las últimas clases, una barra por clase."""

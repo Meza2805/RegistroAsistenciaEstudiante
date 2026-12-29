@@ -230,6 +230,17 @@ class TestDatosCuaderno(BaseCuaderno):
         self.assertEqual(faltan, [])
         self.assertTrue(any("Informe Memoria" in a for a in avisos))
 
+    def test_los_pendientes_dicen_donde_se_corrigen(self):
+        d = db.obtener_datos_cuaderno(self.g)
+        for e in d["estudiantes"]:
+            e["sexo"], e["carnet"] = None, None
+        d["docente"] = ""
+        lista = generador.pendientes(d)
+        self.assertLessEqual({p["paso"] for p in lista}, set(generador.LUGARES))
+        self.assertEqual([p["paso"] for p in lista if p["obligatorio"]], ["datos"])
+        sexo = [p for p in lista if p["paso"] == "sexo"]
+        self.assertEqual([len(p["nombres"]) for p in sexo], [len(d["estudiantes"])])  # Un solo aviso para todos
+
     def test_revision_detecta_faltantes(self):
         db.guardar_cuaderno(self.g, {"codigo_grupo": None, "fecha_fin": "2026-01-01"}, self.u)
         faltan, _ = generador.revisar(db.obtener_datos_cuaderno(self.g))

@@ -177,6 +177,7 @@ RegistroAsistenciaEstudiante/
     ├── grupos_view.py       # Grupos e inscripciones
     ├── calificaciones.py    # Hoja de notas
     ├── cuaderno_view.py     # Cuaderno Docente
+    ├── indicadores.py       # Barras de los mínimos de INATEC
     ├── copiar_grupo.py      # Grupo nuevo a partir de otro, con fechas recalculadas
     ├── importar_estudiantes.py # Inscribir la lista de un Excel, con vista previa
     ├── pasar_lista.py       # Toma de asistencia

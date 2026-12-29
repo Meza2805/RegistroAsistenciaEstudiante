@@ -4,17 +4,30 @@ Pestaña Cuaderno Docente (INATEC) y la base que comparte con Calificaciones (vi
 - CuadernoTab: datos que exige el Cuaderno Docente para grupos de sedes marcadas
   (p. ej. CI Nicaragua), revisión de faltantes y generación del Excel oficial.
 """
+import re
 import tkinter as tk
+from datetime import date
 from tkinter import ttk, messagebox
 
 import database
-from cuaderno import generador, minimos
+from cuaderno import fechas, generador, minimos
 from views import tema, ui
+from views.indicadores import indicador
 from views.permisos import tiene_permiso, verificar_permiso
 from views.ui import numero, pedir, validar_fecha
 
 NIVELES_FORMACION = ["Bachillerato Técnico", "Técnico General", "Técnico Especialista",
                      "Habilitación", "Complementación", "Especialización"]
+CORCHETES = re.compile(r"\[[^\]]+\]")  # Lo que el borrador deja para que complete el docente
+
+
+def _n(cantidad, singular, plural=None):
+    return f"{cantidad} {singular if cantidad == 1 else plural or singular + 's'}"
+
+
+def ajustar(lbl):
+    """El texto baja de línea según el ancho que tenga la etiqueta."""
+    lbl.bind("<Configure>", lambda e: lbl.config(wraplength=max(e.width, 80)))
 
 # =============================================================================
 # BASE: SELECTOR DE GRUPO + GESTIÓN DE UNIDADES
@@ -110,28 +123,34 @@ class _BaseGrupoTab(tk.Frame):
 # =============================================================================
 
 class CuadernoTab(_BaseGrupoTab):
+    """Pasos a la izquierda, cada uno con lo que le falta; a la derecha, el paso elegido."""
     solo_cuaderno = True
 
-    CAMPOS_GENERALES = [  # clave, etiqueta, tipo, ayuda
-        ("centro_tecnologico", "Centro tecnológico *", "texto", ""),
-        ("nivel_formacion", "Nivel de competencia / Modo de formación *", "combo", ""),
-        ("carrera_curso", "Carrera técnica / Curso *", "texto", ""),
-        ("modulo_formativo", "Módulo formativo / Asignatura *", "texto", ""),
-        ("codigo_grupo", "Código de grupo *", "texto", "Ej. CCA-0161-07-2026"),
-        ("carga_horaria", "Carga horaria (horas) *", "numero", ""),
-        ("fecha_inicio", "Fecha de inicio *", "fecha", "AAAA-MM-DD"),
-        ("fecha_fin", "Fecha de finalización *", "fecha", "AAAA-MM-DD"),
-        ("docente", "Docente / Facilitador *", "texto", ""),
-        ("horario", "Horario", "texto", "Ej. 6:00 PM - 8:00 PM"),
-        ("lugar_realizacion", "Lugar de realización", "texto", ""),
-        ("aula", "Aula", "texto", ""),
-        ("sector", "Sector", "texto", "Ej. Comercio y Servicio"),
-        ("nota_minima", "Nota mínima de aprobación", "numero", ""),
+    PASOS = [("datos", "Datos generales"), ("plan", "Plan calendario"), ("informe", "Informe Memoria"),
+             ("valoracion", "Valoración del curso"), ("revisar", "Revisar y generar")]
+    SECCIONES_DATOS = [  # título, [(clave, etiqueta, tipo, ayuda)]; * = obligatorio para generar
+        ("Curso", [
+            ("centro_tecnologico", "Centro tecnológico *", "texto", ""),
+            ("nivel_formacion", "Nivel de competencia / Modo de formación *", "combo", ""),
+            ("carrera_curso", "Carrera técnica / Curso *", "texto", ""),
+            ("modulo_formativo", "Módulo formativo / Asignatura *", "texto", ""),
+            ("codigo_grupo", "Código de grupo *", "texto", "Ej. CCA-0161-07-2026"),
+            ("docente", "Docente / Facilitador *", "texto", ""),
+            ("sector", "Sector", "texto", "Ej. Comercio y Servicio"),
+            ("nota_minima", "Nota mínima de aprobación", "numero", "")]),
+        ("Fechas y horario", [
+            ("fecha_inicio", "Fecha de inicio *", "fecha", "AAAA-MM-DD"),
+            ("fecha_fin", "Fecha de finalización *", "fecha", "AAAA-MM-DD"),
+            ("carga_horaria", "Carga horaria (horas) *", "numero", ""),
+            ("horario", "Horario", "texto", "Ej. 6:00 PM - 8:00 PM")]),
+        ("Lugar", [
+            ("lugar_realizacion", "Lugar de realización", "texto", ""),
+            ("aula", "Aula", "texto", "")]),
     ]
     CONCLUSIONES = [
-        ("concl_programacion", "1. Conclusiones sobre el cumplimiento de la programación"),
-        ("concl_asistencia", "2. Conclusiones sobre la asistencia y retención"),
-        ("concl_rendimiento", "3. Conclusiones sobre el aprendizaje y rendimiento académico"),
+        ("concl_programacion", "1. Cumplimiento de la programación"),
+        ("concl_asistencia", "2. Asistencia y retención"),
+        ("concl_rendimiento", "3. Aprendizaje y rendimiento académico"),
         ("concl_incidencias", "4. Conclusiones e incidencias generales"),
         ("propuestas_mejora", "5. Propuestas de mejora"),
     ]
@@ -146,28 +165,146 @@ class CuadernoTab(_BaseGrupoTab):
 
     def __init__(self, parent, usuario_id):
         super().__init__(parent, usuario_id)
-        self._inicial = {}  # Valores guardados de los formularios, para saber si hay cambios
+        self._edita = tiene_permiso(usuario_id, "grupos", "editar")
+        self.ir_a = None          # Lo pone la ventana principal: ir_a(sección, apartado)
+        self._inicial = {}        # Valores guardados de los formularios, para saber si hay cambios
+        self._cargado = self._datos = self.paso = self._espera = None
+        self._nuevo = False       # Todavía no se ha guardado: muestra datos sugeridos
+        self.grupo.pack_configure(expand=True, fill="x")
+        self.lbl_estado.pack_forget()
         self.aviso_vacio = tk.Label(
             self.contenido, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 11), justify="center",
             text="No hay grupos de sedes que requieran el Cuaderno Docente.\n\n"
                  "Marque «Genera Cuaderno Docente (INATEC)» en Configuración → Sedes\n"
                  "para la sede correspondiente (por ejemplo, CI Nicaragua).")
-        self.sub = ttk.Notebook(self.contenido)
-        self.tab_datos, self.tab_plan, self.tab_informe, self.tab_generar = (tk.Frame(self.sub, bg="white")
-                                                                             for _ in range(4))
-        for tab, texto in ((self.tab_datos, "1. Datos generales"), (self.tab_plan, "2. Plan calendario"),
-                           (self.tab_informe, "3. Informe y valoración"), (self.tab_generar, "4. Revisar y generar")):
-            self.sub.add(tab, text=texto)
-        self._build_datos()
-        self._build_plan()
-        self._build_informe()
-        self._build_generar()
-        self.sub.bind("<<NotebookTabChanged>>", self._cambio_paso)
+        self.cuerpo = tk.Frame(self.contenido, bg="white")
+        self._build_menu()
+        derecha = tk.Frame(self.cuerpo, bg="white")
+        derecha.pack(side="left", expand=True, fill="both")
+        self._build_pie(derecha)
+        self.paginas = {k: tk.Frame(derecha, bg="white") for k, _ in self.PASOS}
+        self._build_datos(self.paginas["datos"])
+        self._build_plan(self.paginas["plan"])
+        self._build_informe(self.paginas["informe"])
+        self._build_valoracion(self.paginas["valoracion"])
+        self.revision = ui.desplazable(self.paginas["revisar"])
+        for var in [v for v, _ in self._vars_datos.values()] + [
+                *self._vars_dias.values(), *self._vars_val.values(), self.var_puntaje, self.var_fecha_informe,
+                self.var_fecha_val]:
+            var.trace_add("write", self._cambio_formulario)
         self.refrescar()
+
+    def destroy(self):
+        if self._espera is not None:
+            self.after_cancel(self._espera)
+            self._espera = None
+        super().destroy()
+
+    # --- pasos ---
+    def _build_menu(self):
+        menu = tk.Frame(self.cuerpo, bg="white", width=tema.px(236))
+        menu.pack(side="left", fill="y", padx=(16, 0), pady=(0, 16))
+        menu.pack_propagate(False)
+        tk.Frame(self.cuerpo, bg=tema.BORDE, width=1).pack(side="left", fill="y", padx=(12, 4), pady=(0, 16))
+        self._menu = {}
+        for i, (clave, titulo) in enumerate(self.PASOS, 1):
+            f = tk.Frame(menu, bg="white", cursor="hand2", padx=10, pady=9)
+            f.pack(fill="x", pady=1)
+            num = tk.Label(f, text=str(i), width=3, bg="#e8edf1", fg=tema.GRIS, font=(tema.FUENTE, 10, "bold"), pady=3)
+            num.pack(side="left", padx=(0, 10))
+            textos = tk.Frame(f, bg="white")
+            textos.pack(side="left", fill="x", expand=True)
+            nombre = tk.Label(textos, text=titulo, bg="white", fg=tema.TINTA, font=(tema.FUENTE, 10, "bold"), anchor="w")
+            nombre.pack(fill="x")
+            estado = tk.Label(textos, bg="white", font=(tema.FUENTE, 9), anchor="w")
+            estado.pack(fill="x")
+            for w in (f, num, textos, nombre, estado):
+                w.bind("<Button-1>", lambda e, c=clave: self.ir(c))
+            self._menu[clave] = f, num, textos, nombre, estado
+
+    def _build_pie(self, parent):
+        """Guardar siempre a la vista, fuera de la zona que se desplaza."""
+        pie = tk.Frame(parent, bg="white", padx=16, pady=12)
+        pie.pack(side="bottom", fill="x")
+        self.btn_siguiente = ui.Boton(pie, "Siguiente paso  →", self._siguiente)
+        self.btn_siguiente.pack(side="right")
+        self.btn_guardar = ui.Boton(pie, "Guardar", self.guardar, "exito")
+        if self._edita:
+            self.btn_guardar.pack(side="right", padx=8)
+        self.lbl_pie = tk.Label(pie, bg="white", font=(tema.FUENTE, 10), anchor="w", justify="left")
+        self.lbl_pie.pack(side="left", fill="x", expand=True)
+        self.lbl_pie.bind("<Configure>", lambda e: self.lbl_pie.config(wraplength=max(e.width, 120)))
+
+    def ir(self, paso):
+        """Muestra un paso. Lo escrito en los demás se conserva."""
+        self.paso = paso
+        for k, p in self.paginas.items():
+            p.pack_forget()
+            fondo = tema.ELEGIDO if k == paso else "white"
+            f, _, textos, nombre, estado = self._menu[k]
+            for w in (f, textos, nombre, estado):
+                w.config(bg=fondo)
+        self.paginas[paso].pack(expand=True, fill="both")
+        if paso == "revisar":
+            self._revisar()
+        self._pintar_pie()
+
+    def _siguiente(self):
+        claves = [k for k, _ in self.PASOS]
+        self.ir(claves[min(claves.index(self.paso) + 1, len(claves) - 1)])
+
+    def _poner_estado(self, paso, texto, color, completo=False):
+        _, num, _, _, estado = self._menu[paso]
+        estado.config(text=texto, fg=color)
+        i = [k for k, _ in self.PASOS].index(paso) + 1
+        num.config(text="✔" if completo else str(i), bg=tema.EXITO if completo else "#e8edf1",
+                   fg="white" if completo else tema.GRIS)
+
+    def _actualizar_pasos(self):
+        """Vuelve a leer lo guardado y pone en cada paso lo que falta."""
+        d = self._datos = database.obtener_datos_cuaderno(self.id_grupo())
+        self._pendientes = generador.pendientes(d)
+        faltan = [p for p in self._pendientes if p["obligatorio"]]
+
+        n = sum(1 for p in faltan if p["paso"] == "datos")
+        if self._nuevo:
+            self._poner_estado("datos", "Revise lo sugerido y guarde", tema.AVISO)
+        else:
+            self._poner_estado("datos", _n(n, "dato por corregir", "datos por corregir") if n else "Completo",
+                               tema.PELIGRO if n else tema.EXITO, not n)
+
+        acts = [a for u in d["unidades"] for a in u["actividades"]]
+        horas, carga = sum(a.get("horas") or 0 for a in acts), d.get("carga_horaria")
+        pasadas = sum(1 for a in acts if a.get("impartida") is None and a.get("fecha") and a["fecha"] <= date.today())
+        if not acts:
+            self._poner_estado("plan", "Sin actividades" if d["unidades"] else "Sin unidades",
+                               tema.AVISO if d["unidades"] else tema.PELIGRO)
+        elif pasadas:
+            self._poner_estado("plan", f"{pasadas} por marcar", tema.AVISO)
+        elif carga and abs(horas - carga) > 0.01:
+            self._poner_estado("plan", f"{horas:g} de {carga:g} horas", tema.AVISO)
+        else:
+            completo = all(a.get("impartida") is not None for a in acts)
+            self._poner_estado("plan", "Completo" if completo else "Al día", tema.EXITO, completo)
+
+        textos = [(d.get(c) or "").strip() for c, _ in self.CONCLUSIONES]
+        listos = sum(1 for t in textos if t and not CORCHETES.search(t))
+        self._poner_estado("informe", "Completo" if listos == len(textos) else f"{listos} de {len(textos)} textos listos",
+                           tema.EXITO if listos == len(textos) else tema.GRIS, listos == len(textos))
+        claves = [c for c, _ in self.PREGUNTAS] + ["val_puntaje"]
+        dadas = sum(1 for c in claves if d.get(c) is not None)
+        self._poner_estado("valoracion", "Completa" if dadas == len(claves) else f"{dadas} de {len(claves)} respuestas",
+                           tema.EXITO if dadas == len(claves) else tema.GRIS, dadas == len(claves))
+        avisos = len(self._pendientes) - len(faltan)
+        self._poner_estado("revisar", _n(len(faltan), "obligatorio pendiente", "obligatorios pendientes") if faltan else
+                           f"Se puede generar · {_n(avisos, 'aviso', 'avisos')}" if avisos else "Listo para generar",
+                           tema.PELIGRO if faltan else tema.AVISO if avisos else tema.EXITO, not self._pendientes)
+        if self.paso == "revisar":
+            self._revisar()
 
     # --- cambios sin guardar ---
     def _formulario(self):
-        """Lo que hay escrito en los pasos 1 y 3."""
+        """Lo que hay escrito en los pasos con formulario."""
         v = {k: var.get().strip() for k, (var, _) in self._vars_datos.items()}
         v.update({f"dia {d}": bool(var.get()) for d, var in self._vars_dias.items()})
         informe = {k: t.get("1.0", tk.END).strip() for k, t in self._txt_concl.items()}
@@ -176,23 +313,70 @@ class CuadernoTab(_BaseGrupoTab):
                        f2=self.var_fecha_val.get().strip())
         return {"datos": v, "informe": informe}
 
+    def _cambiados(self):
+        actual = self._formulario()
+        return [k for k in actual if self._inicial and actual[k] != self._inicial[k]]
+
+    def _cambio_formulario(self, *_):
+        """Algo cambió en pantalla: se revisa una vez, cuando terminen todos los cambios seguidos."""
+        if self._espera is None:
+            self._espera = self.after_idle(self._revisar_formulario)
+
+    def _revisar_formulario(self):
+        self._espera = None
+        for clave, (var, _) in self._vars_datos.items():
+            lbl, ayuda, obligatorio = self._notas_datos[clave]
+            falta = obligatorio and not var.get().strip()
+            lbl.config(text="Falta" if falta else ayuda, fg=tema.PELIGRO if falta else tema.GRIS)
+            self._marcar_campo(clave, False)
+        self._contar_clases()
+        for clave, t in self._txt_concl.items():
+            self._pintar_texto(clave, t)
+        for pintar in self._pintar_botones:
+            pintar()
+        self._pintar_pie()
+
+    def _pintar_pie(self, error=None):
+        cambios = bool(self._cambiados())
+        self.btn_guardar.habilitar(cambios or self._nuevo)
+        self.btn_siguiente.habilitar(self.paso != "revisar")
+        if error:
+            texto, color = "⚠  " + error, tema.PELIGRO
+        elif not self._edita:
+            texto, color = "Su rol solo permite consultar el cuaderno.", tema.GRIS
+        elif cambios:
+            texto, color = "●  Hay cambios sin guardar", tema.AVISO
+        elif self._nuevo:
+            texto, color = "Cuaderno nuevo con datos sugeridos: revíselos y guarde.", tema.AVISO
+        elif self.paso == "plan":
+            texto, color = "El plan se guarda solo. Clic en «¿Impartida?» para marcar; doble clic para editar.", tema.GRIS
+        else:
+            texto, color = "✔  Todo guardado", tema.GRIS
+        self.lbl_pie.config(text=texto, fg=color)
+
+    def guardar(self):
+        """Guarda los formularios con cambios. False si algún dato no es válido."""
+        cambiados = ["datos"] if self._nuevo else []
+        cambiados += [k for k in self._cambiados() if k not in cambiados]
+        return all(self._guardar_datos() if k == "datos" else self._guardar_informe() for k in cambiados)
+
     def puede_salir(self):
         """Ofrece guardar lo escrito. False si el docente decide quedarse o un dato no es válido."""
-        actual = self._formulario()
-        cambiados = [k for k in actual if self._inicial and actual[k] != self._inicial[k]]
-        if not cambiados:
+        if not self._cambiados():
             return True
         r = messagebox.askyesnocancel("Cuaderno sin guardar",
                                       "Hay cambios sin guardar en el Cuaderno Docente.\n\n¿Desea guardarlos?")
         if r is None:
             return False
         if r:
-            return all([self._guardar_datos() if k == "datos" else self._guardar_informe() for k in cambiados])
-        self._inicial = actual
+            return self.guardar()
+        self.cargar()  # Descarta lo escrito
         return True
 
     def refrescar_si_no_hay_cambios(self):
-        if not self._inicial or self._formulario() == self._inicial:
+        if self._cambiados():
+            self._actualizar_pasos()  # Las notas o la asistencia pudieron cambiar
+        else:
             self.refrescar()
 
     def _grupo_elegido(self):
@@ -202,51 +386,94 @@ class CuadernoTab(_BaseGrupoTab):
             self.grupo.poner(nuevo)
             super()._grupo_elegido()
 
-    def _cambio_paso(self, _evento=None):
-        if self.sub.index("current") == 3 and self.id_grupo():
-            self._revisar()
+    # --- piezas de los formularios ---
+    @staticmethod
+    def _titulo(parent, texto, ayuda=""):
+        ui.etiqueta(parent, texto, font=(tema.FUENTE, 13, "bold")).pack(fill="x")
+        if ayuda:
+            lbl = ui.ayuda(parent, ayuda, font=(tema.FUENTE, 10))
+            lbl.pack(fill="x", pady=(2, 0))
+            ajustar(lbl)
 
-    def _pie(self, tab, texto, comando):
-        """Botón de guardar siempre a la vista, fuera de la zona que se desplaza."""
-        pie = tk.Frame(tab, bg="white", padx=20, pady=10)
-        pie.pack(side="bottom", fill="x")
-        ui.Boton(pie, texto, comando, "exito").pack(side="left")
+    def _campo_fecha(self, parent, texto):
+        f = tk.Frame(parent, bg="white")
+        f.pack(fill="x", pady=(18, 0))
+        ui.etiqueta(f, texto).pack(side="left")
+        var = tk.StringVar(self)
+        ui.entrada(f, textvariable=var, width=12, font=(tema.FUENTE, 10), bd=5, justify="center").pack(side="left", padx=8)
+        ui.Boton(f, "Hoy", lambda: var.set(date.today().isoformat()), padx=10, pady=4).pack(side="left")
+        ui.ayuda(f, "AAAA-MM-DD").pack(side="left", padx=8)
+        return var
 
-    # --- 1. Datos generales ---
-    def _build_datos(self):
-        self._pie(self.tab_datos, "Guardar datos generales", self._guardar_datos)
-        form = tk.Frame(ui.desplazable(self.tab_datos), bg="white", padx=12, pady=12)
+    # --- Datos generales ---
+    def _build_datos(self, pagina):
+        form = tk.Frame(ui.desplazable(pagina), bg="white", padx=16, pady=2)
         form.pack(fill="both")
-        self._vars_datos = {}
-        for i, (clave, etiqueta, tipo, ayuda) in enumerate(self.CAMPOS_GENERALES):
-            fila, col = divmod(i, 2)
-            celda = tk.Frame(form, bg="white")
-            celda.grid(row=fila, column=col, sticky="ew", padx=10, pady=5)
-            cab = tk.Frame(celda, bg="white")
-            cab.pack(fill="x", pady=(0, 3))
-            ui.etiqueta(cab, etiqueta).pack(side="left")
-            ui.ayuda(cab, ayuda).pack(side="right")
-            var = tk.StringVar()
-            if tipo == "combo":
-                ttk.Combobox(celda, textvariable=var, values=NIVELES_FORMACION).pack(fill="x")
-            else:
-                ui.entrada(celda, textvariable=var, font=(tema.FUENTE, 10), bd=5).pack(fill="x")
-            self._vars_datos[clave] = (var, tipo)
-        form.columnconfigure((0, 1), weight=1, uniform="c")
+        self._vars_datos, self._campos_datos, self._notas_datos = {}, {}, {}
+        for n, (titulo, campos) in enumerate(self.SECCIONES_DATOS):
+            ui.etiqueta(form, titulo, font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(14 if n else 0, 2))
+            rejilla = tk.Frame(form, bg="white")
+            rejilla.pack(fill="x")
+            rejilla.columnconfigure((0, 1), weight=1, uniform="c")
+            for i, (clave, etiqueta, tipo, ayuda) in enumerate(campos):
+                celda = tk.Frame(rejilla, bg="white")
+                celda.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0 if i % 2 == 0 else 18, 0), pady=5)
+                cab = tk.Frame(celda, bg="white")
+                cab.pack(fill="x", pady=(0, 3))
+                ui.etiqueta(cab, etiqueta).pack(side="left")
+                nota = ui.ayuda(cab, ayuda)
+                nota.pack(side="right")
+                var = tk.StringVar(self)
+                w = ttk.Combobox(celda, textvariable=var, values=NIVELES_FORMACION) if tipo == "combo" else \
+                    ui.entrada(celda, textvariable=var, font=(tema.FUENTE, 10), bd=6)
+                w.pack(fill="x")
+                self._vars_datos[clave], self._campos_datos[clave] = (var, tipo), w
+                self._notas_datos[clave] = nota, ayuda, etiqueta.endswith("*")
+            if titulo == "Fechas y horario":
+                dias = tk.Frame(form, bg="white")
+                dias.pack(fill="x", pady=(8, 0))
+                ui.etiqueta(dias, "Días de clase").pack(side="left", padx=(0, 8))
+                self._vars_dias = {}
+                for dia in generador.DIAS:
+                    self._vars_dias[dia] = tk.BooleanVar(self)
+                    ui.casilla(dias, dia[:3], self._vars_dias[dia]).pack(side="left", padx=(0, 6))
+                self.lbl_clases = ui.ayuda(form, "")
+                self.lbl_clases.pack(fill="x", pady=(2, 0))
 
-        dias = tk.Frame(form, bg="white")
-        dias.grid(row=len(self.CAMPOS_GENERALES) // 2 + 1, column=0, columnspan=2, sticky="w", padx=10, pady=8)
-        ui.etiqueta(dias, "Días de clase").pack(side="left", padx=(0, 8))
-        self._vars_dias = {}
-        for dia in generador.DIAS:
-            self._vars_dias[dia] = tk.BooleanVar(self)
-            ui.casilla(dias, dia, self._vars_dias[dia]).pack(side="left", padx=(0, 6))
+    def _marcar_campo(self, clave, mal):
+        w = self._campos_datos[clave]
+        if not isinstance(w, ttk.Combobox):
+            w.config(highlightbackground=tema.PELIGRO if mal else tema.BORDE,
+                     highlightcolor=tema.PELIGRO if mal else tema.PRIMARIO)
+
+    def _contar_clases(self):
+        """Cuántas clases caben entre las fechas: ayuda a notar una fecha mal escrita."""
+        textos = [self._vars_datos[k][0].get().strip() for k in ("fecha_inicio", "fecha_fin")]
+        dias = [d for d, v in self._vars_dias.items() if v.get()]
+        texto, color = "", tema.GRIS
+        if all(textos) and not any(validar_fecha(t) for t in textos):
+            ini, fin = map(date.fromisoformat, textos)
+            if fin < ini:
+                texto, color = "La fecha de finalización es anterior a la de inicio.", tema.PELIGRO
+            elif dias:
+                clases = sum(1 for f in fechas.calendario(ini, dias, 400)[0] if f <= fin)
+                texto = f"{_n(clases, 'clase')} entre esas fechas, sin contar los feriados nacionales."
+        self.lbl_clases.config(text=texto, fg=color)
+
+    def _error_datos(self, clave, texto):
+        """Lleva al campo con el problema. Devuelve False para que quien guarda se detenga."""
+        self.ir("datos")
+        self._marcar_campo(clave, True)
+        self._campos_datos[clave].focus_set()
+        self._pintar_pie(texto)
+        return False
 
     def _guardar_datos(self):
         """True si quedó guardado."""
         id_g = self.id_grupo()
         if not id_g or not self._puede_editar():
             return False
+        self.update_idletasks()  # Lo que esté por pintarse borraría la marca del error
         datos = {}
         for clave, (var, tipo) in self._vars_datos.items():
             texto = var.get().strip()
@@ -254,49 +481,50 @@ class CuadernoTab(_BaseGrupoTab):
                 try:
                     datos[clave] = numero(texto)
                 except ValueError:
-                    messagebox.showerror("Dato inválido", f"«{texto}» no es un número válido.")
-                    return False
-            elif tipo == "fecha":
-                error = validar_fecha(texto)
-                if error:
-                    messagebox.showerror("Dato inválido", error)
-                    return False
-                datos[clave] = texto or None
+                    return self._error_datos(clave, f"«{texto}» no es un número.")
+                if datos[clave] is not None and not 0 <= datos[clave] < float("inf"):
+                    return self._error_datos(clave, f"«{texto}» no es válido.")
             else:
+                error = validar_fecha(texto) if tipo == "fecha" else None
+                if error:
+                    return self._error_datos(clave, error)
                 datos[clave] = texto or None
         if datos["fecha_inicio"] and datos["fecha_fin"] and datos["fecha_fin"] < datos["fecha_inicio"]:
-            messagebox.showerror("Fechas", "La fecha de finalización es anterior a la de inicio.")
-            return False
+            return self._error_datos("fecha_fin", "La fecha de finalización es anterior a la de inicio.")
         en_uso = database.grupo_con_codigo(datos["codigo_grupo"], id_g)
         if en_uso:
-            messagebox.showerror("Código repetido", f"El código {datos['codigo_grupo']} ya lo usa otro grupo:\n{en_uso}")
-            return False
+            return self._error_datos("codigo_grupo", f"El código {datos['codigo_grupo']} ya lo usa otro grupo: {en_uso}")
         datos["dias_clase"] = ",".join(d for d, v in self._vars_dias.items() if v.get())
         database.guardar_cuaderno(id_g, datos, self.usuario_id)
         self._guardado("datos")
         return True
 
     def _guardado(self, parte):
+        self._nuevo = False
         self._inicial[parte] = self._formulario()[parte]
-        self.lbl_estado.config(text="")
         self._cargar_plan()  # La carga horaria se compara con las horas del plan
+        self._pintar_pie()
         ui.avisar(self, "Datos generales guardados" if parte == "datos" else "Informe y valoración guardados")
 
-    # --- 2. Plan calendario ---
-    def _build_plan(self):
-        bar = tk.Frame(self.tab_plan, bg="white", padx=16, pady=12)
-        bar.pack(fill="x")
-        ui.Boton(bar, "＋ Actividad", self._nueva_actividad, "primario").pack(side="left", padx=(0, 8))
-        ui.Boton(bar, "＋ Unidad", self.nueva_unidad).pack(side="left")
-        self.lbl_horas = tk.Label(bar, text="", bg="white", font=(tema.FUENTE, 10, "bold"))
-        self.lbl_horas.pack(side="right")
-        pie = tk.Frame(self.tab_plan, bg="white", padx=16, pady=12)
-        pie.pack(side="bottom", fill="x")
-        self.btn_plan = ui.Boton(pie, "Editar", self._editar_plan), ui.Boton(pie, "Eliminar", self._eliminar_plan,
-                                                                              "peligro")
-        self.btn_plan[0].pack(side="left")
-        self.btn_plan[1].pack(side="right")
-        marco = tk.Frame(self.tab_plan, bg="white")
+    # --- Plan calendario ---
+    def _build_plan(self, pagina):
+        bar = tk.Frame(pagina, bg="white", padx=16)
+        bar.pack(fill="x", pady=(0, 10))
+        if self._edita:
+            ui.Boton(bar, "＋  Actividad", self._nueva_actividad, "primario").pack(side="left", padx=(0, 8))
+            ui.Boton(bar, "＋  Unidad", self.nueva_unidad).pack(side="left", padx=(0, 8))
+        self.btn_plan = (ui.Boton(bar, "Editar", self._editar_plan), ui.Boton(bar, "Eliminar", self._eliminar_plan, "peligro"))
+        if self._edita:
+            self.btn_plan[1].pack(side="right")
+            self.btn_plan[0].pack(side="right", padx=8)
+        res = tk.Frame(pagina, bg="#f7f9fa", padx=14, pady=8)
+        res.pack(fill="x", padx=16, pady=(0, 10))
+        self.lbl_horas = tk.Label(res, bg="#f7f9fa", font=(tema.FUENTE, 11, "bold"))
+        self.lbl_horas.pack(side="left")
+        self.lbl_impartidas = ui.ayuda(res, "")
+        self.lbl_impartidas.pack(side="left", padx=14)
+        self.btn_marcar = ui.Boton(res, "", self.marcar_con_asistencia, pady=4)
+        marco = tk.Frame(pagina, bg="white")
         marco.pack(expand=True, fill="both", padx=16)
         cols = ("horas", "fecha", "impartida", "incidencias", "estrategia")
         self.tree_plan = ttk.Treeview(marco, columns=cols, show="tree headings", selectmode="browse")
@@ -304,19 +532,54 @@ class CuadernoTab(_BaseGrupoTab):
         self.tree_plan.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.tree_plan.heading("#0", text="Unidad / Actividad", anchor="w")
-        self.tree_plan.column("#0", width=tema.px(330))
-        for col, t, w in zip(cols, ("Horas", "Fecha", "¿Impartida?", "Incidencias", "Estrategia de recuperación"),
-                             (70, 105, 100, 220, 220)):
-            lado = "center" if w < 105 else "w"
+        self.tree_plan.column("#0", width=tema.px(280), minwidth=tema.px(180))
+        for col, t, w in zip(cols, ("Horas", "Fecha", "¿Impartida?", "Incidencias", "Recuperación"),
+                             (62, 110, 105, 150, 150)):
+            lado = "center" if col in ("horas", "impartida") else "w"
             self.tree_plan.heading(col, text=t, anchor=lado)
-            self.tree_plan.column(col, width=tema.px(w), minwidth=tema.px(min(w, 120)), anchor=lado, stretch=w > 105)
+            self.tree_plan.column(col, width=tema.px(w), minwidth=tema.px(min(w, 105)), anchor=lado, stretch=w > 110)
+        self.tree_plan.tag_configure("unidad", background="#eef1f4", font=(tema.FUENTE, 10, "bold"))
+        self.tree_plan.tag_configure("vencida", foreground="#8a5a0b", background="#fdf3e1")
+        self.tree_plan.tag_configure("no", foreground=tema.PELIGRO)
         self.tree_plan.pack(side="left", expand=True, fill="both")
         self.tree_plan.bind("<Double-1>", lambda e: (self._editar_plan(), "break")[1])
         self.tree_plan.bind("<<TreeviewSelect>>", lambda e: self._sel_plan())
+        self.tree_plan.bind("<ButtonRelease-1>", self._clic_plan)
 
     def _sel_plan(self):
         for b in self.btn_plan:
             b.habilitar(bool(self.tree_plan.selection()))
+
+    def _clic_plan(self, e):
+        """En la columna «¿Impartida?» se marca sin abrir el formulario."""
+        fila = self.tree_plan.identify_row(e.y)
+        if not self._edita or not fila.startswith("a") or self.tree_plan.identify_column(e.x) != "#3":
+            return
+        menu = tk.Menu(self, tearoff=0, font=(tema.FUENTE, 10), bg="white", fg=tema.TINTA, activebackground=tema.ELEGIDO,
+                       activeforeground=tema.TINTA, relief="flat")
+        id_a = int(fila[1:])
+        menu.add_command(label="Sí, se impartió", command=lambda: self.marcar([id_a], 1))
+        menu.add_command(label="No: explicar qué pasó…", command=lambda: self._editar_actividad(id_a, impartida=0))
+        menu.add_separator()
+        menu.add_command(label="Sin marcar", command=lambda: self.marcar([id_a], None))
+        menu.tk_popup(e.x_root, e.y_root)
+
+    def marcar(self, ids, valor):
+        if self._puede_editar():
+            database.marcar_impartidas(ids, valor)
+            self._cargar_plan()
+
+    def _con_asistencia(self):
+        """Actividades sin marcar cuya fecha tiene lista de asistencia: esa clase sí se dio."""
+        dadas = {s["fecha"] for s in self._datos["sesiones"]}
+        return [a[0] for a in self._plan if a[6] is None and a[5] and date.fromisoformat(a[5]) in dadas]
+
+    def marcar_con_asistencia(self):
+        ids = self._con_asistencia()
+        if ids and self._edita and messagebox.askyesno(
+                "Marcar clases dadas", f"{_n(len(ids), 'actividad tiene', 'actividades tienen')} lista de asistencia en su "
+                "fecha.\n\n¿Desea marcarlas como impartidas?"):
+            self.marcar(ids, 1)
 
     def cargar_unidades(self):
         self._cargar_plan()  # Sin tocar lo que esté escrito en los otros pasos
@@ -363,10 +626,15 @@ class CuadernoTab(_BaseGrupoTab):
         if sel[0].startswith("u"):
             self.editar_unidad(int(sel[0][1:]))
             return
+        self._editar_actividad(int(sel[0][1:]))
+
+    def _editar_actividad(self, id_act, **cambios):
+        """cambios: valores que el formulario trae ya puestos, por ejemplo impartida=0."""
         if not self._puede_editar():
             return
-        id_act = int(sel[0][1:])
         a = next(p for p in database.obtener_plan(self.id_grupo()) if p[0] == id_act)
+        if "impartida" in cambios:
+            a = (*a[:6], cambios["impartida"], *a[7:])
         d = pedir(self, "Editar Actividad", self._campos_actividad(a), self._validar_actividad)
         if d:
             database.guardar_actividad(self._unidades_combo[d["unidad"]], d["actividad"], d["horas"], d["fecha"],
@@ -385,52 +653,42 @@ class CuadernoTab(_BaseGrupoTab):
             database.eliminar_actividad(int(sel[0][1:]))
             self._cargar_plan()
 
-    # --- 3. Informe Memoria y Valoración ---
-    def _build_informe(self):
-        self._pie(self.tab_informe, "Guardar informe y valoración", self._guardar_informe)
-        form = tk.Frame(ui.desplazable(self.tab_informe), bg="white", padx=22, pady=14)
+    # --- Informe Memoria ---
+    def _build_informe(self, pagina):
+        form = tk.Frame(ui.desplazable(pagina), bg="white", padx=16, pady=2)
         form.pack(fill="both")
-        fila = tk.Frame(form, bg="white")
-        fila.pack(fill="x")
-        ui.etiqueta(fila, "Informe Memoria", font=(tema.FUENTE, 12, "bold")).pack(side="left")
-        ui.Boton(fila, "Proponer borrador", self._proponer_borrador).pack(side="right")
-        ui.ayuda(form, "El borrador redacta las conclusiones con las cifras del grupo. Complete lo que quede entre "
-                 "[corchetes].").pack(fill="x", pady=(0, 4))
-        self._txt_concl = {}
+        cab = tk.Frame(form, bg="white")
+        cab.pack(fill="x")
+        if self._edita:
+            ui.Boton(cab, "Proponer borrador", self._proponer_borrador, "primario").pack(side="right", padx=(12, 0))
+        textos = tk.Frame(cab, bg="white")
+        textos.pack(side="left", fill="x", expand=True)
+        self._titulo(textos, "Informe Memoria", "El borrador redacta las conclusiones con las cifras del grupo. Complete "
+                     "usted lo que quede entre [corchetes].")
+        self._txt_concl, self._chips = {}, {}
         for clave, etiqueta in self.CONCLUSIONES:
-            ui.etiqueta(form, etiqueta).pack(fill="x", pady=(8, 3))
-            self._txt_concl[clave] = ui.area(form)
-            self._txt_concl[clave].pack(fill="x")
-
-        def campo_fecha(texto):
             f = tk.Frame(form, bg="white")
-            f.pack(fill="x", pady=(12, 0))
-            ui.etiqueta(f, texto).pack(side="left")
-            var = tk.StringVar()
-            ui.entrada(f, textvariable=var, width=12, font=(tema.FUENTE, 10), bd=4).pack(side="left", padx=8)
-            ui.ayuda(f, "AAAA-MM-DD").pack(side="left")
-            return var
-        self.var_fecha_informe = campo_fecha("Fecha de entrega del informe")
+            f.pack(fill="x", pady=(14, 3))
+            ui.etiqueta(f, etiqueta, font=(tema.FUENTE, 10, "bold")).pack(side="left")
+            self._chips[clave] = tk.Label(f, bg="white", font=(tema.FUENTE, 9, "bold"))
+            self._chips[clave].pack(side="right")
+            t = self._txt_concl[clave] = ui.area(form, height=4, spacing1=1, spacing3=2)
+            t.tag_configure("corchete", background="#fbe3b5", foreground="#7a4d06")
+            t.bind("<<Modified>>", lambda e: (e.widget.edit_modified(False), self._cambio_formulario()))
+            t.pack(fill="x")
+        self.var_fecha_informe = self._campo_fecha(form, "Fecha de entrega del informe")
 
-        tk.Frame(form, bg=tema.BORDE, height=1).pack(fill="x", pady=18)
-        ui.etiqueta(form, "Valoración del curso", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(0, 6))
-        self._vars_val = {}
-        tabla = tk.Frame(form, bg="white")
-        tabla.pack(fill="x")
-        for i, (clave, pregunta) in enumerate(self.PREGUNTAS):
-            tk.Label(tabla, text=pregunta, bg="white", fg=tema.TINTA, font=(tema.FUENTE, 10),
-                     anchor="w").grid(row=i, column=0, sticky="w", pady=2)
-            var = self._vars_val[clave] = tk.StringVar(value="")
-            for k, (texto, valor) in enumerate((("Sí", "1"), ("No", "0")), 1):
-                tk.Radiobutton(tabla, text=texto, variable=var, value=valor, bg="white", activebackground="white",
-                               font=(tema.FUENTE, 10), cursor="hand2").grid(row=i, column=k, padx=(16, 0))
-        f = tk.Frame(form, bg="white")
-        f.pack(fill="x", pady=(10, 0))
-        ui.etiqueta(f, "Valoración de la asesoría recibida (0 a 10)").pack(side="left")
-        self.var_puntaje = tk.StringVar()
-        ttk.Combobox(f, textvariable=self.var_puntaje, values=[""] + [str(i) for i in range(11)],
-                     state="readonly", width=5).pack(side="left", padx=8)
-        self.var_fecha_val = campo_fecha("Fecha de la valoración")
+    def _pintar_texto(self, clave, t):
+        """Resalta lo que falta completar y lo resume al lado del título."""
+        texto = t.get("1.0", "end-1c")
+        t.tag_remove("corchete", "1.0", tk.END)
+        huecos = list(CORCHETES.finditer(texto))
+        for h in huecos:
+            t.tag_add("corchete", f"1.0+{h.start()}c", f"1.0+{h.end()}c")
+        self._chips[clave].config(
+            text="Vacío" if not texto.strip() else _n(len(huecos), "parte por completar", "partes por completar")
+            if huecos else "✔ Listo",
+            fg=tema.GRIS if not texto.strip() else tema.AVISO if huecos else tema.EXITO)
 
     def _proponer_borrador(self):
         id_g = self.id_grupo()
@@ -452,18 +710,60 @@ class CuadernoTab(_BaseGrupoTab):
                 t = self._txt_concl[clave]
                 t.delete("1.0", tk.END)
                 t.insert("1.0", texto)
-        messagebox.showinfo("Borrador listo", "Revise los textos, complete lo que está entre [corchetes] "
-                            "y pulse «Guardar informe y valoración».")
+        ui.avisar(self, "Borrador listo: complete los [corchetes] y guarde")
+
+    # --- Valoración del curso ---
+    def _build_valoracion(self, pagina):
+        form = tk.Frame(ui.desplazable(pagina), bg="white", padx=16, pady=2)
+        form.pack(fill="both")
+        self._titulo(form, "Valoración del curso", "Su opinión sobre las condiciones en que dio el curso. "
+                     "Otro clic en la respuesta la quita.")
+        self._vars_val, self._pintar_botones = {}, []
+        tabla = tk.Frame(form, bg="white")
+        tabla.pack(fill="x", pady=(10, 0))
+        for clave, pregunta in self.PREGUNTAS:
+            f = tk.Frame(tabla, bg="white", pady=6)
+            f.pack(fill="x")
+            tk.Frame(tabla, bg="#e6ebef", height=1).pack(fill="x")
+            self._vars_val[clave] = tk.StringVar(self)
+            self._opciones(f, self._vars_val[clave], (("Sí", "1"), ("No", "0")), 6).pack(side="right", padx=(12, 0))
+            lbl = tk.Label(f, text=pregunta, bg="white", fg=tema.TINTA, font=(tema.FUENTE, 10), anchor="w", justify="left")
+            lbl.pack(side="left", fill="x", expand=True)
+            ajustar(lbl)
+        ui.etiqueta(form, "Valoración de la asesoría recibida, de 0 a 10", font=(tema.FUENTE, 10, "bold")).pack(
+            fill="x", pady=(18, 6))
+        self.var_puntaje = tk.StringVar(self)
+        self._opciones(form, self.var_puntaje, [(str(i), str(i)) for i in range(11)], 4).pack(anchor="w")
+        self.var_fecha_val = self._campo_fecha(form, "Fecha de la valoración")
+
+    def _opciones(self, parent, var, opciones, ancho):
+        """Botones de una sola elección. Se pueden recorrer con Tab y pulsar con la barra espaciadora."""
+        f = tk.Frame(parent, bg="white")
+        botones = {}
+        for texto, valor in opciones:
+            b = botones[valor] = tk.Button(f, text=texto, width=ancho, relief="flat", bd=0, pady=5, cursor="hand2",
+                                           font=(tema.FUENTE, 10, "bold"), activebackground=tema.ELEGIDO,
+                                           command=lambda v=valor: var.set("" if var.get() == v else v))
+            b.pack(side="left", padx=(0, 4))
+
+        def pintar():
+            for valor, b in botones.items():
+                si = var.get() == valor
+                b.config(bg=tema.PRIMARIO if si else "#e8edf1", fg="white" if si else tema.TINTA)
+        self._pintar_botones.append(pintar)
+        pintar()
+        return f
 
     def _guardar_informe(self):
         """True si quedó guardado."""
         id_g = self.id_grupo()
         if not id_g or not self._puede_editar():
             return False
-        for var in (self.var_fecha_informe, self.var_fecha_val):
+        for var, paso in ((self.var_fecha_informe, "informe"), (self.var_fecha_val, "valoracion")):
             error = validar_fecha(var.get().strip())
             if error:
-                messagebox.showerror("Dato inválido", error)
+                self.ir(paso)
+                self._pintar_pie(error)
                 return False
         datos = {clave: t.get("1.0", tk.END).strip() or None for clave, t in self._txt_concl.items()}
         datos.update({clave: int(v.get()) if v.get() != "" else None for clave, v in self._vars_val.items()})
@@ -476,96 +776,133 @@ class CuadernoTab(_BaseGrupoTab):
         self._guardado("informe")
         return True
 
-    # --- 4. Revisar y generar ---
-    def _build_generar(self):
-        bar = tk.Frame(self.tab_generar, bg="white", padx=16, pady=12)
-        bar.pack(fill="x")
-        ui.Boton(bar, "Generar Cuaderno Docente (Excel)", self._generar, "primario").pack(side="left", padx=(0, 8))
-        ui.Boton(bar, "Revisar de nuevo", self._revisar).pack(side="left")
-        self.txt_revision = tk.Text(self.tab_generar, wrap="word", font=(tema.FUENTE, 10), bg="#f8fafb",
-                                    fg=tema.TINTA, relief="flat", padx=16, pady=12, spacing1=2)
-        self.txt_revision.pack(expand=True, fill="both", padx=16, pady=(0, 16))
-        self.txt_revision.tag_configure("titulo", font=(tema.FUENTE, 11, "bold"))
-        self.txt_revision.tag_configure("falta", foreground=tema.PELIGRO)
-        self.txt_revision.tag_configure("aviso", foreground=tema.AVISO)
-        self.txt_revision.tag_configure("ok", foreground=tema.EXITO)
-
+    # --- Revisar y generar ---
     def _revisar(self):
-        id_g = self.id_grupo()
-        t = self.txt_revision
-        t.config(state="normal")
-        t.delete("1.0", tk.END)
-        if not id_g:
-            t.config(state="disabled")
-            return None
-        datos = database.obtener_datos_cuaderno(id_g)
-        faltan, avisos = generador.revisar(datos)
-        r = generador.resumen(datos)
+        """Pinta el resultado de la revisión, hecha con lo que está guardado."""
+        for w in self.revision.winfo_children():
+            w.destroy()
+        d, pendientes = self._datos, self._pendientes
+        hoja = tk.Frame(self.revision, bg="white", padx=16, pady=2)
+        hoja.pack(fill="both")
+        faltan = [p for p in pendientes if p["obligatorio"]]
+        avisos = [p for p in pendientes if not p["obligatorio"]]
+        etapa = minimos.etapa(d)
 
-        def pct(x):
-            return "—" if x is None else f"{x * 100:.1f} %"
-        t.insert(tk.END, "Resumen del grupo\n", "titulo")
-        t.insert(tk.END, f"  Matrícula inicial: {r['matricula_inicial']['total']}  (M: {r['matricula_inicial']['F']}, "
-                         f"V: {r['matricula_inicial']['M']})     Matrícula final: {r['matricula_final']['total']}\n"
-                         f"  Asistencia: {pct(r['asistencia'])}  ({r['asistencia_real']} de "
-                         f"{r['asistencia_esperada']})     Retención: {pct(r['retencion'])}     "
-                         f"Rendimiento: {pct(r['rendimiento'])}\n"
-                         f"  Sesiones registradas: {len(datos['sesiones'])}     Horas del plan: {r['horas_plan']:g}"
-                         f"     Puntos evaluados: {r['puntos_totales']:g}\n\n")
-        t.insert(tk.END, "Mínimos de INATEC\n", "titulo")
-        marcas = {"ok": ("✔", "ok"), "riesgo": ("⚠", "aviso"), "bajo": ("✖", "falta"), "sin_datos": ("·", None)}
-        for i in minimos.evaluar(datos):
-            simbolo, estilo = marcas[i["nivel"]]
-            t.insert(tk.END, f"  {simbolo} {i['nombre']}: {minimos.pct(i['valor'])}  (mínimo {minimos.pct(i['minimo'])})"
-                             f"  {i['detalle']}\n", estilo or ())
-        t.insert(tk.END, "\n")
         if faltan:
-            t.insert(tk.END, "Datos obligatorios que faltan (impiden generar):\n", "titulo")
-            for f in faltan:
-                t.insert(tk.END, f"  ✖ {f}\n", "falta")
-            t.insert(tk.END, "\n")
-        if avisos:
-            t.insert(tk.END, "Advertencias (se puede generar, pero conviene revisar):\n", "titulo")
-            for a in avisos:
-                t.insert(tk.END, f"  ⚠ {a}\n", "aviso")
-        if not faltan and not avisos:
-            t.insert(tk.END, "✔ Todo completo. Puede generar el Cuaderno Docente.\n", "ok")
-        t.config(state="disabled")
-        return datos, faltan, avisos
+            color, fondo, titulo = tema.PELIGRO, "#fdecea", "Todavía no se puede generar"
+            texto = f"Complete {_n(len(faltan), 'punto obligatorio', 'puntos obligatorios')} de la lista de abajo."
+        elif avisos:
+            color, fondo, titulo = tema.AVISO, "#fdf3e1", "Se puede generar"
+            texto = f"Antes conviene revisar {_n(len(avisos), 'punto', 'puntos')} de la lista de abajo."
+        else:
+            color, fondo, titulo = tema.EXITO, "#e8f5ec", "Todo listo"
+            texto = "El cuaderno está completo."
+        if etapa["estado"] != "terminado" and not faltan:
+            texto += " El curso aún no termina, así que el Excel saldría con las cifras de hoy."
+        panel = tk.Frame(hoja, bg=fondo)
+        panel.pack(fill="x")
+        tk.Frame(panel, bg=color, width=5).pack(side="left", fill="y")
+        self.btn_generar = ui.Boton(panel, "Generar Excel", self._generar, "primario", pady=9)
+        self.btn_generar.pack(side="right", padx=16, pady=14)
+        self.btn_generar.habilitar(not faltan)
+        f = tk.Frame(panel, bg=fondo, padx=14, pady=12)
+        f.pack(side="left", fill="x", expand=True)
+        tk.Label(f, text=titulo, bg=fondo, fg=color, font=(tema.FUENTE, 14, "bold"), anchor="w").pack(fill="x")
+        lbl = tk.Label(f, text=texto, bg=fondo, fg=tema.TINTA, font=(tema.FUENTE, 10), anchor="w", justify="left")
+        lbl.pack(fill="x")
+        ajustar(lbl)
+
+        r = generador.resumen(d)
+        cab = tk.Frame(hoja, bg="white")
+        cab.pack(fill="x", pady=(18, 8))
+        ui.etiqueta(cab, "Mínimos de INATEC", font=(tema.FUENTE, 12, "bold")).pack(side="left")
+        ui.ayuda(cab, f"{_n(r['matricula_inicial']['total'], 'matriculado')}, {r['matricula_final']['total']} activos  ·  "
+                 f"{_n(len(d['sesiones']), 'clase registrada', 'clases registradas')}").pack(side="right")
+        fila = tk.Frame(hoja, bg="white")
+        fila.pack(fill="x")
+        for k, i in enumerate(minimos.evaluar(d)):
+            fila.columnconfigure(k, weight=1, uniform="m")
+            celda = tk.Frame(fila, bg="white")
+            celda.grid(row=0, column=k, sticky="new", padx=(0 if k == 0 else 20, 0))
+            indicador(celda, i).pack(fill="x")
+            lbl = ui.ayuda(celda, i["detalle"])
+            lbl.pack(fill="x", pady=(5, 0))
+            ajustar(lbl)
+
+        for titulo, grupo, simbolo, tono in (("Obligatorio para generar", faltan, "✖", tema.PELIGRO),
+                                             ("Conviene revisar", avisos, "⚠", tema.AVISO)):
+            if grupo:
+                ui.etiqueta(hoja, titulo, font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(20, 4))
+            for p in grupo:
+                self._pendiente(hoja, p, simbolo, tono)
+
+    def _pendiente(self, parent, p, simbolo, color):
+        f = tk.Frame(parent, bg="white", pady=5)
+        f.pack(fill="x")
+        tk.Frame(parent, bg="#e6ebef", height=1).pack(fill="x")
+        tk.Label(f, text=simbolo, bg="white", fg=color, font=(tema.FUENTE, 11), width=2).pack(side="left", anchor="n")
+        if self._destino(p["paso"]):
+            ui.Boton(f, "Corregir  →", lambda: self.corregir(p["paso"]), padx=10, pady=4).pack(side="right", padx=(12, 0))
+        textos = tk.Frame(f, bg="white")
+        textos.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        for t, letra, tono in ((generador.LUGARES[p["paso"]], 9, tema.GRIS), (p["texto"], 10, tema.TINTA),
+                               (", ".join(p["nombres"]), 9, tema.GRIS)):
+            if t:
+                lbl = tk.Label(textos, text=t, bg="white", fg=tono, font=(tema.FUENTE, letra), anchor="w", justify="left")
+                lbl.pack(fill="x")
+                ajustar(lbl)
+
+    def _destino(self, paso):
+        """Función que lleva a donde se corrige, o None si el rol no puede abrir esa pantalla."""
+        if paso in self.paginas:
+            return lambda: self.ir(paso)
+        if paso in ("inscripciones", "calificaciones"):
+            return lambda: self.master.select(1 if paso == "inscripciones" else 2)
+        seccion, apartado, modulo = {"sexo": ("estudiantes", "registro", "estudiantes"),
+                                     "carnet": ("estudiantes", "carnets", "estudiantes"),
+                                     "asistencia": ("asistencia", None, "asistencia")}[paso]
+        if self.ir_a and tiene_permiso(self.usuario_id, modulo, "ver"):
+            return lambda: self.ir_a(seccion, apartado)
+        return None
+
+    def corregir(self, paso):
+        ui.Sesion.grupo = self.id_grupo()
+        self._destino(paso)()
 
     def _generar(self):
         if not self.puede_salir():  # El Excel se arma con lo guardado
             return
-        resultado = self._revisar()
-        if not resultado:
-            return
-        datos, faltan, avisos = resultado
+        self._actualizar_pasos()
+        faltan = [p for p in self._pendientes if p["obligatorio"]]
         if faltan:
-            messagebox.showerror("Faltan datos", "Complete los datos obligatorios marcados en rojo antes de generar.")
+            self.ir("revisar")
+            messagebox.showerror("Faltan datos", "Complete primero lo obligatorio:\n\n" +
+                                 "\n".join("•  " + p["texto"] for p in faltan))
             return
-        if avisos and not messagebox.askyesno(
-                "Advertencias", f"Hay {len(avisos)} advertencia(s) (ver la lista).\n¿Desea generar el cuaderno de todas formas?"):
+        n = len(self._pendientes)
+        if n and not messagebox.askyesno("Puntos por revisar", f"Queda{'n' if n > 1 else ''} {_n(n, 'punto')} por revisar.\n\n"
+                                         "¿Desea generar el cuaderno de todas formas?"):
             return
+        datos = self._datos
         ui.guardar_excel("Cuaderno Docente", datos.get("temporada") or datos.get("codigo_grupo"),
                          lambda ruta: generador.generar(datos, ruta))
 
     # --- carga ---
     def cargar(self):
+        otro = self._cargado != self.id_grupo()
         id_g = self._cargado = self.id_grupo()
         self._inicial = {}
         if not id_g:
-            self.sub.pack_forget()
-            self.lbl_estado.config(text="")
+            self.cuerpo.pack_forget()
             self.aviso_vacio.pack(expand=True)
             return
         self.aviso_vacio.pack_forget()
-        self.sub.pack(expand=True, fill="both", padx=16, pady=(0, 16))
+        self.cuerpo.pack(expand=True, fill="both")
 
         datos = database.obtener_cuaderno(id_g)
-        self.lbl_estado.config(text="", fg=tema.AVISO)
-        if datos is None:
+        self._nuevo = datos is None
+        if self._nuevo:
             datos = database.datos_sugeridos_cuaderno(id_g, self.usuario_id)
-            self.lbl_estado.config(text="Cuaderno nuevo con datos sugeridos: revíselos y guarde.")
         for clave, (var, tipo) in self._vars_datos.items():
             valor = datos.get(clave)
             var.set(f"{valor:g}" if tipo == "numero" and valor is not None else (valor or ""))
@@ -582,24 +919,38 @@ class CuadernoTab(_BaseGrupoTab):
         self.var_puntaje.set("" if datos.get("val_puntaje") is None else str(datos["val_puntaje"]))
         self._inicial = self._formulario()
         self._cargar_plan()
-        self._cambio_paso()
+        # Un cuaderno nuevo empieza por sus datos; uno empezado, por lo que le falta
+        self.ir(self.paso if self.paso and not otro else "datos" if self._nuevo else "revisar")
 
     def _cargar_plan(self):
-        id_g = self.id_grupo()
+        id_g, hoy = self.id_grupo(), date.today().isoformat()
+        elegido, arriba = self.tree_plan.selection(), self.tree_plan.yview()[0]
         self.tree_plan.delete(*self.tree_plan.get_children())
-        plan = database.obtener_plan(id_g)
+        plan = self._plan = database.obtener_plan(id_g)
         for id_u, num, nombre in database.obtener_unidades(id_g):
             acts = [p for p in plan if p[1] == id_u]
             horas = sum(p[4] or 0 for p in acts)
-            nodo = self.tree_plan.insert("", "end", iid=f"u{id_u}", open=True,
+            nodo = self.tree_plan.insert("", "end", iid=f"u{id_u}", open=True, tags=("unidad",),
                                          text=f"Unidad {generador.romano(num)}: {nombre}", values=(f"{horas:g}",))
             for id_a, _, _, act, h, fecha, imp, inc, est in acts:
-                self.tree_plan.insert(nodo, "end", iid=f"a{id_a}", text=act,
-                                      values=("" if h is None else f"{h:g}", fecha or "",
-                                              {1: "Sí", 0: "No"}.get(imp, "—"), inc or "", est or ""))
-        total = sum(p[4] or 0 for p in plan)
-        carga = (database.obtener_cuaderno(id_g) or {}).get("carga_horaria")
+                vencida = imp is None and fecha and fecha <= hoy
+                self.tree_plan.insert(nodo, "end", iid=f"a{id_a}", text=act, values=(
+                    "" if h is None else f"{h:g}", ui.fecha_corta(fecha) if fecha else "",
+                    {1: "✔ Sí", 0: "✖ No"}.get(imp, "Marcar ▾" if vencida else "—"), inc or "", est or ""),
+                    tags=("vencida",) if vencida else ("no",) if imp == 0 else ())
+        self.tree_plan.selection_set([i for i in elegido if self.tree_plan.exists(i)])
+        self.tree_plan.yview_moveto(arriba)
+        self._actualizar_pasos()
+        total, carga = sum(p[4] or 0 for p in plan), self._datos.get("carga_horaria")
         ok = carga and abs(total - carga) < 0.01
-        self.lbl_horas.config(text=f"{total:g}" + (f" de {carga:g}" if carga else "") + " horas",
+        self.lbl_horas.config(text=f"{total:g}" + (f" de {carga:g}" if carga else "") + " horas planificadas",
                               fg=tema.EXITO if ok else tema.AVISO)
+        self.lbl_impartidas.config(text=f"{sum(1 for p in plan if p[6] == 1)} de {_n(len(plan), 'actividad', 'actividades')} "
+                                   "ya impartidas" if plan else "Empiece por crear una unidad.")
+        n = len(self._con_asistencia())
+        if n and self._edita:
+            self.btn_marcar.config(text=f"Marcar {_n(n, 'clase dada', 'clases dadas')}")
+            self.btn_marcar.pack(side="right")
+        else:
+            self.btn_marcar.pack_forget()
         self._sel_plan()

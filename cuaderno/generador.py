@@ -21,6 +21,7 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
 """
 import os
 import re
+from datetime import date
 
 from cuaderno import estilo
 from cuaderno.fechas import DIAS
@@ -98,74 +99,117 @@ def resumen(datos):
     }
 
 
-def revisar(datos):
-    """Devuelve (faltantes, advertencias). Con faltantes no se puede generar el cuaderno."""
-    faltan, avisos = [], []
-    obligatorios = [("centro_tecnologico", "Centro tecnológico"), ("nivel_formacion", "Nivel / modo de formación"),
-                    ("carrera_curso", "Carrera técnica / curso"), ("modulo_formativo", "Módulo formativo"),
-                    ("codigo_grupo", "Código de grupo"), ("carga_horaria", "Carga horaria"),
-                    ("fecha_inicio", "Fecha de inicio"), ("fecha_fin", "Fecha de finalización"),
-                    ("docente", "Docente / facilitador")]
-    for campo, nombre in obligatorios:
+LUGARES = {"datos": "Datos generales", "plan": "Plan", "informe": "Informe Memoria", "valoracion": "Valoración del Curso",
+           "calificaciones": "Calificaciones", "asistencia": "Asistencia", "inscripciones": "Inscripciones",
+           "sexo": "Estudiantes", "carnet": "Estudiantes"}
+
+
+def pendientes(datos, hoy=None):
+    """
+    Lo que falta o conviene revisar: [{"obligatorio", "paso", "texto", "nombres"}]. Con algo obligatorio no se puede
+    generar. paso (ver LUGARES) dice dónde se corrige; nombres, a qué estudiantes afecta.
+    """
+    lista = []
+
+    def anotar(paso, texto, obligatorio=False, nombres=()):
+        lista.append({"obligatorio": obligatorio, "paso": paso, "texto": texto, "nombres": list(nombres)})
+
+    def n(cantidad, singular, plural):
+        return f"{cantidad} {singular if cantidad == 1 else plural}"
+
+    for campo, nombre in [("centro_tecnologico", "Centro tecnológico"), ("nivel_formacion", "Nivel / modo de formación"),
+                          ("carrera_curso", "Carrera técnica / curso"), ("modulo_formativo", "Módulo formativo"),
+                          ("codigo_grupo", "Código de grupo"), ("carga_horaria", "Carga horaria"),
+                          ("fecha_inicio", "Fecha de inicio"), ("fecha_fin", "Fecha de finalización"),
+                          ("docente", "Docente / facilitador")]:
         if not datos.get(campo):
-            faltan.append(f"Datos generales: falta «{nombre}».")
+            anotar("datos", f"Falta «{nombre}».", True)
+    ini, fin = datos.get("fecha_inicio"), datos.get("fecha_fin")
+    if ini and fin and fin < ini:
+        anotar("datos", "La fecha de finalización es anterior a la de inicio.", True)
     if not datos["estudiantes"]:
-        faltan.append("El grupo no tiene estudiantes inscritos.")
+        anotar("inscripciones", "El grupo no tiene estudiantes inscritos.", True)
     if not datos["unidades"]:
-        faltan.append("Plan: no hay unidades didácticas registradas.")
+        anotar("plan", "No hay unidades didácticas registradas.", True)
     con_eval = [u for u in datos["unidades"] if u["evaluaciones"]]
     if len(con_eval) > MAX_UNIDADES:
-        faltan.append(f"El formato admite como máximo {MAX_UNIDADES} unidades con evaluaciones.")
+        anotar("calificaciones", f"El formato admite como máximo {MAX_UNIDADES} unidades con evaluaciones.", True)
 
     r = resumen(datos)
-    for e in datos["estudiantes"]:
-        if e["sexo"] not in ("F", "M"):
-            avisos.append(f"{e['nombre']}: falta el sexo (necesario para las estadísticas).")
-        if not e.get("carnet"):
-            avisos.append(f"{e['nombre']}: falta el N° único de persona (carnet en esta sede).")
-    ini, fin = datos.get("fecha_inicio"), datos.get("fecha_fin")
+    actividades = [a for u in datos["unidades"] for a in u["actividades"]]
     if ini and fin:
-        if fin < ini:
-            faltan.append("La fecha de finalización es anterior a la de inicio.")
-        fuera = [s["fecha"] for s in datos["sesiones"] if not ini <= s["fecha"] <= fin]
+        fuera = [a["actividad"] for a in actividades if a.get("fecha") and not ini <= a["fecha"] <= fin]
         if fuera:
-            avisos.append(f"{len(fuera)} sesión(es) de asistencia fuera del período del curso.")
-        for u in datos["unidades"]:
-            for a in u["actividades"]:
-                if a.get("fecha") and not ini <= a["fecha"] <= fin:
-                    avisos.append(f"Plan: «{a['actividad']}» tiene fecha fuera del período del curso.")
-    if not datos["sesiones"]:
-        avisos.append("No hay sesiones de asistencia registradas.")
-    if r["asistencia_sin_marca"]:
-        avisos.append(f"Asistencia: {r['asistencia_sin_marca']} marca(s) sin registrar de estudiantes activos; "
-                      "se cuentan como ausencia.")
+            anotar("plan", n(len(fuera), "actividad tiene", "actividades tienen") + " fecha fuera del período del curso.",
+                   nombres=fuera)
     if datos.get("carga_horaria") and r["horas_plan"] and abs(r["horas_plan"] - datos["carga_horaria"]) > 0.01:
-        avisos.append(f"Plan: las actividades suman {r['horas_plan']:g} h, pero la carga horaria es "
-                      f"{datos['carga_horaria']:g} h."
-                      + (" Las horas impartidas se reportan en proporción a la carga horaria."
-                         if r["horas_plan"] > datos["carga_horaria"] else ""))
-    pendientes = sum(1 for u in datos["unidades"] for a in u["actividades"] if a.get("impartida") is None)
-    if pendientes:
-        avisos.append(f"Plan: {pendientes} actividad(es) sin indicar si se impartieron.")
+        anotar("plan", f"Las actividades suman {r['horas_plan']:g} h, pero la carga horaria es "
+               f"{datos['carga_horaria']:g} h."
+               + (" Las horas impartidas se reportan en proporción a la carga horaria."
+                  if r["horas_plan"] > datos["carga_horaria"] else ""))
+    sin_marcar = sum(1 for a in actividades if a.get("impartida") is None)
+    if sin_marcar:
+        anotar("plan", n(sin_marcar, "actividad", "actividades") + " sin indicar si se impartieron." if sin_marcar > 1
+               else "1 actividad sin indicar si se impartió.")
+        futuras = sum(1 for a in actividades if a.get("impartida") is None and a.get("fecha")
+                      and a["fecha"] > (hoy or date.today()))
+        if futuras:
+            lista[-1]["texto"] = lista[-1]["texto"][:-1] + f"; {futuras} todavía no " + \
+                ("llega" if futuras == 1 else "llegan") + " a su fecha."
+
+    if not datos["sesiones"]:
+        anotar("asistencia", "No hay clases registradas.")
+    elif ini and fin:
+        fuera = sum(1 for s in datos["sesiones"] if not ini <= s["fecha"] <= fin)
+        if fuera:
+            anotar("asistencia", n(fuera, "clase registrada", "clases registradas") + " fuera del período del curso.")
+    if r["asistencia_sin_marca"]:
+        k = r["asistencia_sin_marca"]
+        anotar("asistencia", f"{n(k, 'marca', 'marcas')} sin registrar de estudiantes activos; "
+               + ("se cuenta como ausencia." if k == 1 else "se cuentan como ausencia."))
+
     if con_eval and abs(r["puntos_totales"] - 100) > 0.01:
-        avisos.append(f"Calificaciones: las evaluaciones suman {r['puntos_totales']:g} puntos (se esperan 100).")
+        anotar("calificaciones", f"Las evaluaciones suman {r['puntos_totales']:g} puntos (se esperan 100).")
     sin_nota = sum(1 for u in datos["unidades"] for ev in u["evaluaciones"]
                    for e in datos["estudiantes"] if e["activo"] and (ev["id"], e["id"]) not in datos["notas"])
     if sin_nota:
-        avisos.append(f"Calificaciones: faltan {sin_nota} nota(s) de estudiantes activos.")
+        anotar("calificaciones", ("Falta " if sin_nota == 1 else "Faltan ") + n(sin_nota, "nota", "notas")
+               + " de estudiantes activos.")
+
+    for paso, texto, afectados in [
+            ("sexo", "sin sexo registrado (necesario para las estadísticas).",
+             [e["nombre"] for e in datos["estudiantes"] if e["sexo"] not in ("F", "M")]),
+            ("carnet", "sin N° único de persona (carnet en esta sede).",
+             [e["nombre"] for e in datos["estudiantes"] if not e.get("carnet")])]:
+        if afectados:
+            anotar(paso, f"{n(len(afectados), 'estudiante', 'estudiantes')} {texto}", nombres=afectados)
+
+    vacias = []
     for campo, nombre in [("concl_programacion", "Conclusiones sobre la programación"),
                           ("concl_asistencia", "Conclusiones sobre asistencia y retención"),
                           ("concl_rendimiento", "Conclusiones sobre el rendimiento"),
                           ("concl_incidencias", "Conclusiones e incidencias generales"),
                           ("propuestas_mejora", "Propuestas de mejora")]:
         if not (datos.get(campo) or "").strip():
-            avisos.append(f"Informe Memoria: falta «{nombre}».")
+            vacias.append(nombre)
         elif re.search(r"\[[^\]]+\]", datos[campo]):
-            avisos.append(f"Informe Memoria: «{nombre}» tiene partes entre corchetes por completar.")
+            anotar("informe", f"«{nombre}» tiene partes entre corchetes por completar.")
         elif campo in datos.get("textos_repetidos", ()):
-            avisos.append(f"Informe Memoria: «{nombre}» es igual al de otro grupo; adáptelo a esta temporada.")
+            anotar("informe", f"«{nombre}» es igual al de otro grupo; adáptelo a esta temporada.")
+    if vacias:
+        anotar("informe", ("Falta " if len(vacias) == 1 else "Faltan ") + n(len(vacias), "texto", "textos") + ".",
+               nombres=vacias)
     if any(datos.get(c) is None for c, _ in PREGUNTAS_VALORACION) or datos.get("val_puntaje") is None:
-        avisos.append("Valoración del Curso: hay preguntas sin responder.")
+        anotar("valoracion", "Hay preguntas sin responder.")
+    return lista
+
+
+def revisar(datos):
+    """Devuelve (faltantes, advertencias) como textos. Con faltantes no se puede generar el cuaderno."""
+    faltan, avisos = [], []
+    for p in pendientes(datos):
+        texto = f"{LUGARES[p['paso']]}: {p['texto']}" + (f" ({', '.join(p['nombres'])})" if p["nombres"] else "")
+        (faltan if p["obligatorio"] else avisos).append(texto)
     return faltan, avisos
 
 
