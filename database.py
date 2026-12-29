@@ -109,6 +109,31 @@ def copiar_base(ruta):
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\n{ruta}\n")
 
 
+def _ruta_usuario_recordado():
+    return os.path.join(os.path.dirname(DB_NAME), "usuario_recordado.txt")
+
+
+def usuario_recordado():
+    """El usuario que se propone al entrar en esta computadora, o ''. Nunca se guarda la contraseña."""
+    try:
+        with open(_ruta_usuario_recordado(), encoding="utf-8") as f:
+            return f.read().strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def recordar_usuario(username):
+    """Con '' se olvida. Es una comodidad: si no se puede escribir, no impide entrar."""
+    try:
+        if username:
+            with open(_ruta_usuario_recordado(), "w", encoding="utf-8") as f:
+                f.write(username)
+        elif os.path.exists(_ruta_usuario_recordado()):
+            os.remove(_ruta_usuario_recordado())
+    except OSError:
+        pass
+
+
 def _ruta_ultima_copia():
     return os.path.join(os.path.dirname(DB_NAME), "ultima_copia.txt")
 

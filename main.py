@@ -64,12 +64,13 @@ class AppAsistencia:
         if valor == 'yes' and self._puede_salir():
             self.root.destroy()
 
-    def mostrar_login(self):
+    def mostrar_login(self, usuario_creado=""):
         # Primer arranque: no hay usuarios → crear el administrador antes del login
         if not database.hay_usuarios():
             SetupView(self.root, self.mostrar_login)
             return
-        self.login_window = LoginView(self.root, self.login_exitoso)
+        self.login_window = LoginView(self.root, self.login_exitoso, usuario_creado,
+                                      "Su cuenta está lista. Entre con ella." if usuario_creado else "")
 
     def login_exitoso(self, id_u, nombre):
         self.usuario_id = id_u

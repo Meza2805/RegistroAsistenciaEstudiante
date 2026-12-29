@@ -39,7 +39,7 @@ class HomeView(tk.Frame):
         grupos = [r for r in database.obtener_todos_grupos() if r[9]] \
             if tiene_permiso(usuario_id, "grupos", "ver") or self.con_lista else []
         hora = datetime.now().hour
-        saludo = "Buenos días" if hora < 12 else "Buenas tardes" if hora < 18 else "Buenas noches"
+        saludo = ui.saludo(hora)
         ui.cabecera(self, f"{saludo}, {docente_nombre}", f"Hoy es {_dia(self.hoy)} de {self.hoy.year}")
         if grupos:
             self._tablero(grupos, tiene_permiso(usuario_id, "grupos", "ver"))

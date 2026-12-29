@@ -101,14 +101,21 @@ check("crea admin y pasa al login", not toplevels(SetupView) and len(toplevels(L
 
 print("3. Login")
 lg = toplevels(LoginView)[0]
-check("usuario no viene precargado", lg.ent_user.get() == "")
-lg.ent_user.insert(0, "profe")
+lg.ent_pass.focus_force()
+pump()
+lg.ent_pass.event_generate("<KeyRelease>", keysym="A", state=2)
+check("avisa si Bloq Mayús está activado", "Bloq Mayús" in lg.lbl_error["text"], lg.lbl_error["text"])
+lg.ent_pass.event_generate("<KeyRelease>", keysym="a", state=0)
+check("y quita el aviso al apagarlo", lg.lbl_error["text"] == "")
+check("tras crear la cuenta propone ese usuario", lg.ent_user.get() == "profe")
 for _ in range(db.MAX_INTENTOS_LOGIN):
     lg.ent_pass.delete(0, tk.END)
     lg.ent_pass.insert(0, "mala")
     lg.intentar_login()
     pump()
-check("bloqueo tras 5 intentos", ultimo()[1] == "Cuenta Bloqueada", ultimo())
+check("bloqueo tras 5 intentos", "Demasiados intentos" in lg.lbl_error["text"], lg.lbl_error["text"])
+lg._mensaje()
+check("el error no se borra al salir del campo", "Demasiados intentos" in lg.lbl_error["text"])
 conn = db.obtener_conexion()
 conn.execute("UPDATE Usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL")
 conn.commit()
@@ -736,7 +743,16 @@ app.cerrar_sesion()
 pump()
 check("cerrar sesión vuelve al acceso", root.state() == "withdrawn" and len(toplevels(LoginView)) == 1)
 lg = toplevels(LoginView)[0]
+check("usuario no viene precargado si no se pidió", lg.ent_user.get() == "")
+lg._olvido()
+pump()
+check("explica qué hacer si olvidó la contraseña", any("Restablecer" in x for x in textos(lg)))
+for w in lg.winfo_children():
+    if isinstance(w, ui.Dialogo):
+        w.destroy()
+pump()
 lg.ent_user.insert(0, "docente")
+lg.var_recordar.set(True)
 lg.ent_pass.insert(0, "Temp#2026x")
 lg.intentar_login()
 pump()
@@ -763,9 +779,9 @@ check("Docente en Configuración solo ve Mi cuenta", [o[1] for o in cfg.menu_opt
 mc = cfg.area.winfo_children()[0]
 for ent, texto in zip(mc.claves, ("Docente#2026", "corta", "corta")):
     ent.insert(0, texto)
-mc._pintar_reglas()
-check("Mi cuenta marca lo que ya cumple la contraseña", [r["text"][0] for r in mc.reglas] == list("○○✔○○✔"),
-      [r["text"] for r in mc.reglas])
+mc.reglas.pintar()
+check("Mi cuenta marca lo que ya cumple la contraseña", [r["text"][0] for r in mc.reglas.lineas] == list("○○✔○○✔"),
+      [r["text"] for r in mc.reglas.lineas])
 mc._cambiar_password()
 check("Mi cuenta dice lo que le falta", "una mayúscula" in mc.lbl_error["text"], mc.lbl_error["text"])
 for ent in mc.claves[1:]:
@@ -788,6 +804,15 @@ pump()
 av.tab_historial.eliminar()
 pump()
 check("Docente no puede eliminar sesiones", ultimo()[1] == "Acceso denegado", ultimo())
+app.cerrar_sesion()
+pump()
+lg = toplevels(LoginView)[0]
+check("recuerda el usuario si se pidió", lg.ent_user.get() == "docente" and lg.var_recordar.get())
+lg.var_recordar.set(False)
+lg.ent_pass.insert(0, "Nueva#2027")
+lg.intentar_login()
+pump()
+check("y lo olvida al desmarcarlo", db.usuario_recordado() == "" and not toplevels(LoginView))
 
 root.destroy()
 print()

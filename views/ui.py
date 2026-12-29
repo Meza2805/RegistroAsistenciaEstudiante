@@ -50,6 +50,10 @@ def fecha_corta(texto):
     return f"{f:%d/%m/%Y}" if f else ""
 
 
+def saludo(hora):
+    return "Buenos días" if hora < 12 else "Buenas tardes" if hora < 18 else "Buenas noches"
+
+
 def numero(texto):
     texto = (texto or "").strip().replace(",", ".")
     return float(texto) if texto else None

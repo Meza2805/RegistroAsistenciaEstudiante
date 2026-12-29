@@ -1,93 +1,102 @@
-import os
-import sys
 import tkinter as tk
-from tkinter import messagebox
+from datetime import datetime
 
 import database
 from views import tema, ui
-from views.usuarios_view import REQUISITOS, validar_clave
+from views.portada import ListaAnimada, VentanaAcceso
+from views.usuarios_view import ReglasClave, validar_clave
 
 
-def portada(ventana, texto):
-    """Franja con el logo, común al acceso y a la configuración inicial."""
-    f = tk.Frame(ventana, bg=tema.TINTA, padx=40, pady=22)
-    f.pack(fill="x")
-    try:
-        ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "asistencia.png")
-        img = tk.PhotoImage(master=ventana, file=ruta)
-        ventana._logo = img.subsample(max(1, round(img.height() / 72)))
-        tk.Label(f, image=ventana._logo, bg=tema.TINTA).pack()
-    except tk.TclError:
-        pass  # Sin logo la ventana sigue siendo útil
-    tk.Label(f, text="SPAE", bg=tema.TINTA, fg="white", font=(tema.FUENTE, 20, "bold")).pack(pady=(6, 0))
-    tk.Label(f, text=texto, bg=tema.TINTA, fg="#c8d1d8", font=(tema.FUENTE, 10)).pack()
-
-
-def centrar(ventana, ancho=400):
-    """El alto se ajusta al contenido y a la escala de la pantalla."""
-    ventana.update_idletasks()
-    w, h = max(ancho, ventana.winfo_reqwidth()), ventana.winfo_reqheight()
-    ventana.geometry(f"{w}x{h}+{(ventana.winfo_screenwidth() - w) // 2}+"
-                     f"{max(0, (ventana.winfo_screenheight() - h) // 2 - 30)}")
-
-
-class LoginView(tk.Toplevel):
-    def __init__(self, parent, on_success):
-        super().__init__(parent)
+class LoginView(VentanaAcceso):
+    def __init__(self, parent, on_success, usuario="", aviso=""):
+        """usuario: el que se propone; aviso: mensaje de bienvenida, por ejemplo tras crear la cuenta."""
+        super().__init__(parent, "SPAE - Inicio de Sesión")
         self.on_success = on_success
-        self.title("SPAE - Inicio de Sesión")
-        self.resizable(False, False)
-        self.configure(bg="white")
-        self.protocol("WM_DELETE_WINDOW", self.salir_sistema)
-        self._construir()
-        centrar(self)
-        self.focus_force()
-        self.grab_set()
-        self.ent_user.focus()
+        recordado = database.usuario_recordado()
+        self._construir(usuario or recordado, aviso, bool(recordado))
+        self.mostrar(self.ent_pass if self.ent_user.get() else self.ent_user)
 
-    def _construir(self):
-        portada(self, "Sistema Profesional de Asistencia Estudiantil")
-        form = tk.Frame(self, bg="white", padx=40, pady=24)
-        form.pack(fill="both", expand=True)
-        ui.etiqueta(form, "Usuario").pack(fill="x", pady=(0, 3))
-        self.ent_user = ui.entrada(form)
+    def _construir(self, usuario, aviso, recordar):
+        ListaAnimada(self.portada).pack(side="bottom", anchor="w", pady=(36, 0))
+        self.encabezado(ui.saludo(datetime.now().hour), aviso or "Entre para pasar lista y llevar sus grupos")
+        f = self.form
+        ui.etiqueta(f, "Usuario").pack(fill="x", pady=(0, 3))
+        self.ent_user = ui.entrada(f, width=34)
+        self.ent_user.insert(0, usuario)
         self.ent_user.pack(fill="x", pady=(0, 14))
-        ui.etiqueta(form, "Contraseña").pack(fill="x", pady=(0, 3))
-        marco, self.ent_pass = ui.clave(form)
+        ui.etiqueta(f, "Contraseña").pack(fill="x", pady=(0, 3))
+        marco, self.ent_pass = ui.clave(f)
         marco.pack(fill="x")
-        # Siempre ocupa su línea: la ventana no salta cuando hay un error
-        self.lbl_error = tk.Label(form, bg="white", fg=tema.PELIGRO, font=(tema.FUENTE, 10), anchor="w")
-        self.lbl_error.pack(fill="x", pady=(6, 6))
-        ui.Boton(form, "Iniciar sesión", self.intentar_login, "primario", pady=10,
-                 font=(tema.FUENTE, 11, "bold")).pack(fill="x")
-        tk.Button(form, text="Salir", bg="white", fg=tema.GRIS, activebackground="white", relief="flat", bd=0,
-                  font=(tema.FUENTE, 10), cursor="hand2", command=self.salir_sistema).pack(pady=(12, 0))
-        self.bind("<Return>", lambda e: self.intentar_login())
+        self.ent_pass.bind("<KeyRelease>", self._mayusculas)
+        self.ent_pass.bind("<FocusOut>", lambda e: self._mensaje(), add="+")
+        # Siempre ocupa dos líneas: la ventana no salta cuando hay un error
+        self.lbl_error = tk.Label(f, bg="white", font=(tema.FUENTE, 10), anchor="nw", justify="left", height=2,
+                                  wraplength=tema.px(265))
+        self.lbl_error.pack(fill="x", pady=(6, 2))
+        self._error = ""
+        self.var_recordar = tk.BooleanVar(self, recordar)
+        fila = tk.Frame(f, bg="white")
+        fila.pack(fill="x", pady=(0, 12))
+        ui.casilla(fila, "", self.var_recordar).pack(side="left")
+        lbl = ui.ayuda(fila, "Recordar mi usuario en esta computadora", cursor="hand2")
+        lbl.pack(side="left")
+        lbl.bind("<Button-1>", lambda e: self.var_recordar.set(not self.var_recordar.get()))
+        self.btn_entrar = ui.Boton(f, "Iniciar sesión", self.intentar_login, "primario", pady=10,
+                                   font=(tema.FUENTE, 11, "bold"))
+        self.btn_entrar.pack(fill="x")
+        pie = tk.Frame(f, bg="white")
+        pie.pack(fill="x", pady=(14, 0))
+        for texto, comando, lado in (("¿Olvidó su contraseña?", self._olvido, "left"), ("Salir", self.salir_sistema, "right")):
+            tk.Button(pie, text=texto, bg="white", fg=tema.PRIMARIO if lado == "left" else tema.GRIS, padx=0,
+                      activebackground="white", relief="flat", bd=0, font=(tema.FUENTE, 10), cursor="hand2",
+                      command=comando).pack(side=lado)
+        self.bind("<Return>", lambda e: None if isinstance(e.widget, tk.Button) else self.intentar_login())
 
-    def salir_sistema(self):
-        """Cierra completamente la aplicación"""
-        self.master.destroy()
-        sys.exit()
+    def _mensaje(self, error=None, aviso=""):
+        """Muestra el error (que se queda hasta el próximo intento) o, si no hay, el aviso."""
+        if error is not None:
+            self._error = error
+        self.lbl_error.config(text=self._error or aviso, fg=tema.PELIGRO if self._error else "#8a5a0b")
+
+    def _mayusculas(self, e):
+        if e.keysym not in ("Return", "Caps_Lock", "Tab"):
+            self._mensaje("", "⚠ Bloq Mayús está activado" if e.state & 0x2 else "")
+
+    def _olvido(self):
+        d = ui.Dialogo(self, "¿Olvidó su contraseña?", "Por seguridad, SPAE no puede mostrarla ni enviarla")
+        for titulo, texto in (
+                ("Si otra persona administra SPAE", "Pídale que abra Configuración → Usuarios, elija su usuario y pulse "
+                 "«Restablecer contraseña». Le dará una temporal para entrar."),
+                ("Si solo usted lo administra", "No hay forma de recuperarla desde aquí. Pruebe con las que suele usar y revise "
+                 "que Bloq Mayús esté apagado: tras 5 intentos fallidos hay que esperar 5 minutos.")):
+            ui.etiqueta(d.cuerpo, titulo, font=(tema.FUENTE, 10, "bold")).pack(fill="x")
+            ui.ayuda(d.cuerpo, texto, font=(tema.FUENTE, 10), wraplength=tema.px(370)).pack(fill="x", pady=(2, 14))
+        d.botones("Entendido", d.destroy, None)
+        d.bind("<Destroy>", lambda e: self.winfo_exists() and e.widget is d and self.grab_set())
+        d.mostrar()
 
     def intentar_login(self):
         user = self.ent_user.get().strip()
         pssw = self.ent_pass.get()  # La contraseña no se recorta: los espacios son válidos
         if not user or not pssw:
-            self.lbl_error.config(text="Escriba su usuario y su contraseña.")
+            self._mensaje("Escriba su usuario y su contraseña.")
             (self.ent_pass if user else self.ent_user).focus()
             return
+        self.btn_entrar.config(text="Entrando…")
+        self.update_idletasks()
         try:
-            resultado = database.login_usuario(user, pssw)
+            resultado, error = database.login_usuario(user, pssw), "Usuario o contraseña incorrectos."
         except database.CuentaBloqueada as e:
-            self.ent_pass.delete(0, tk.END)
-            messagebox.showerror("Cuenta Bloqueada", "Demasiados intentos fallidos.\n"
-                                 f"Intente de nuevo en {e.minutos} minuto(s).", parent=self)
-            return
+            resultado = None
+            error = f"Demasiados intentos fallidos. Espere {e.minutos} minuto{'s' if e.minutos > 1 else ''} y pruebe otra vez."
+        self.btn_entrar.config(text="Iniciar sesión")
         if not resultado:
-            self.lbl_error.config(text="Usuario o contraseña incorrectos.")
             self.ent_pass.delete(0, tk.END)
             self.ent_pass.focus()
+            self._mensaje(error)
             return
+        self._mensaje("")
+        database.recordar_usuario(user if self.var_recordar.get() else "")
         id_u, nombre = resultado
         if database.debe_cambiar_password(id_u):
             # Contraseña temporal: debe cambiarla antes de entrar al sistema
@@ -107,19 +116,20 @@ class CambioPasswordObligatorio(ui.Dialogo):
         super().__init__(parent, "Cambie su contraseña",
                          "Un administrador le asignó la actual. Defina una nueva para continuar.")
         self.id_usuario, self.password_actual, self.on_success = id_usuario, password_actual, on_success
-        self.ent_nueva = self._campo("Nueva contraseña", REQUISITOS)
+        self.ent_nueva = self._campo("Nueva contraseña")
         self.ent_confirma = self._campo("Repita la contraseña")
+        ReglasClave(self.cuerpo, self.ent_nueva, self.ent_confirma, columnas=2).pack(fill="x", pady=(0, 6))
         self.botones("Guardar y entrar", self._guardar)
         self.mostrar(self.ent_nueva, 420)
 
-    def _campo(self, texto, nota=""):
+    def _campo(self, texto):
         ent = []
 
         def crear(p):
             marco, e = ui.clave(p)
             ent.append(e)
             return marco
-        self.campo(texto, crear, nota)
+        self.campo(texto, crear)
         return ent[0]
 
     def _guardar(self):

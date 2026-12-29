@@ -19,6 +19,26 @@ def validar_clave(clave):
     return "A la contraseña le falta: " + ", ".join(t[0].lower() + t[1:] for t in falta) + "." if falta else None
 
 
+class ReglasClave(tk.Frame):
+    """Lista de requisitos que se marcan mientras se escribe la contraseña."""
+
+    def __init__(self, parent, nueva, repetida, columnas=1):
+        super().__init__(parent, bg="white")
+        self._nueva, self._repetida = nueva, repetida
+        self.lineas = [ui.ayuda(self, "") for _ in range(len(REGLAS_CLAVE) + 1)]
+        for i, lbl in enumerate(self.lineas):
+            lbl.grid(row=i // columnas, column=i % columnas, sticky="w", pady=2, padx=(0, 18 if columnas > 1 else 0))
+        for ent in (nueva, repetida):
+            ent.bind("<KeyRelease>", lambda e: self.pintar(), add="+")
+        self.pintar()
+
+    def pintar(self):
+        nueva, repetida = self._nueva.get(), self._repetida.get()
+        estados = [(t, bool(re.search(regla, nueva))) for t, regla in REGLAS_CLAVE]
+        for lbl, (texto, si) in zip(self.lineas, estados + [("Repetida igual", bool(nueva) and nueva == repetida)]):
+            lbl.config(text=("✔  " if si else "○  ") + texto, fg=tema.EXITO if si else tema.GRIS)
+
+
 class UsuariosView(CatalogoView):
     titulo, texto = "Usuarios", "Quiénes pueden entrar a SPAE"
     nuevo, singular = "Nuevo usuario", "usuario"
@@ -164,28 +184,18 @@ class MiCuentaView(tk.Frame):
             ui.etiqueta(f, texto).pack(fill="x", pady=(0, 3))
             marco, ent = ui.clave(f, width=30)
             marco.pack(fill="x", pady=(0, 14))
-            ent.bind("<KeyRelease>", lambda e: self._pintar_reglas())
             ent.bind("<Return>", lambda e: self._cambiar_password())
             self.claves.append(ent)
         lista = tk.Frame(cuerpo, bg="white")
         lista.pack(side="left", anchor="n", padx=(28, 0))
         ui.etiqueta(lista, "La nueva debe tener").pack(anchor="w", pady=(0, 6))
-        self.reglas = [ui.ayuda(lista, "") for _ in range(len(REGLAS_CLAVE) + 1)]
-        for lbl in self.reglas:
-            lbl.pack(anchor="w", pady=2)
+        self.reglas = ReglasClave(lista, *self.claves[1:])
+        self.reglas.pack(anchor="w")
         self.lbl_error = tk.Label(t, bg="white", fg=tema.PELIGRO, font=(tema.FUENTE, 10), anchor="w", justify="left",
                                   wraplength=tema.px(480))
         self.lbl_error.pack(fill="x")
         ui.Boton(t, "Cambiar contraseña", self._cambiar_password, "exito").pack(anchor="w", pady=(8, 0))
-        self._pintar_reglas()
         return t
-
-    def _pintar_reglas(self):
-        """Marca lo que ya cumple mientras se escribe."""
-        nueva, repetida = self.claves[1].get(), self.claves[2].get()
-        estados = [(t, bool(re.search(regla, nueva))) for t, regla in REGLAS_CLAVE]
-        for lbl, (texto, si) in zip(self.reglas, estados + [("Repetida igual", bool(nueva) and nueva == repetida)]):
-            lbl.config(text=("✔  " if si else "○  ") + texto, fg=tema.EXITO if si else tema.GRIS)
 
     def _cambiar_password(self):
         actual, nueva, confirma = (e.get() for e in self.claves)
@@ -208,7 +218,7 @@ class MiCuentaView(tk.Frame):
         database.cambiar_password(self.usuario_id, nueva)
         for e in self.claves:
             e.delete(0, tk.END)
-        self._pintar_reglas()
+        self.reglas.pintar()
         ui.avisar(self, "Contraseña cambiada")
 
 

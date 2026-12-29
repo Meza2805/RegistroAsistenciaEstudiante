@@ -168,6 +168,7 @@ RegistroAsistenciaEstudiante/
     ├── tema.py              # Colores, letra y estilo de los controles
     ├── ui.py                # Piezas comunes: botones, tablas, formularios y avisos
     ├── login_view.py        # Inicio de sesión y cambio obligatorio de contraseña
+    ├── portada.py           # Ventana común al acceso y al primer arranque
     ├── setup_view.py        # Creación del administrador en el primer arranque
     ├── permisos.py          # Verificación de permisos por rol
     ├── configuracion_view.py # Menú de Configuración
