@@ -158,6 +158,8 @@ class AppAsistencia:
         else:
             view = {"config": ConfiguracionView, "estudiantes": EstudiantesView, "groups": GruposView,
                     "asistencia": AsistenciaView}[key](self.content_area, self.usuario_id)
+            if key == "estudiantes":
+                view.ir_a = self.ir_a  # Para abrir un grupo desde la ficha del estudiante
             if key == "groups":
                 view.tab_cuaderno.ir_a = self.ir_a  # Para corregir lo que falta en otras secciones
         view.pack(fill="both", expand=True)

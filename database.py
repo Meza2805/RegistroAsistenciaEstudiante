@@ -1494,6 +1494,44 @@ def etiqueta_grupo(row):
     return " | ".join(str(p) for p in partes if p)
 
 
+def obtener_inscripciones(id_estudiante=None):
+    """
+    Inscripciones de todos o de un estudiante, con los grupos activos y recientes primero: (id_estudiante, id_grupo,
+    inscripción activa, grupo activo, id_centro, asignatura, código, sede, año, turno).
+    """
+    conn = obtener_conexion()
+    datos = conn.execute(f'''
+        SELECT ge.id_estudiante, g.id_grupo, ge.estado, g.estado, g.id_centro, a.nombre_asignatura, g.codigo,
+               c.nombre_centro, al.etiqueta, t.nombre_turno
+        FROM GrupoEstudiantes ge
+        JOIN Grupos g ON ge.id_grupo = g.id_grupo
+        JOIN Asignaturas a ON g.id_asignatura = a.id_asignatura
+        JOIN Centros c ON g.id_centro = c.id_centro
+        JOIN Anios_Lectivos al ON g.id_anio = al.id_anio
+        JOIN Turnos t ON g.id_turno = t.id_turno
+        {"WHERE ge.id_estudiante=?" if id_estudiante else ""}
+        ORDER BY g.estado DESC, al.etiqueta DESC, g.id_grupo DESC''', (id_estudiante,) if id_estudiante else ()).fetchall()
+    conn.close()
+    return datos
+
+
+def obtener_asistencia_estudiante(id_estudiante):
+    """{id_grupo: {"clases": clases dadas en el grupo, "P": n, "A": n…}} de los grupos donde está o estuvo."""
+    conn = obtener_conexion()
+    datos = {g: {"clases": n} for g, n in conn.execute('''
+        SELECT ge.id_grupo, COUNT(s.id_sesion) FROM GrupoEstudiantes ge
+        LEFT JOIN SesionesAsistencia s ON s.id_grupo = ge.id_grupo
+        WHERE ge.id_estudiante=? GROUP BY ge.id_grupo''', (id_estudiante,))}
+    for g, estado, n in conn.execute('''
+            SELECT s.id_grupo, d.estado_asistencia, COUNT(*) FROM DetalleAsistencia d
+            JOIN SesionesAsistencia s ON d.id_sesion = s.id_sesion
+            WHERE d.id_estudiante=? GROUP BY s.id_grupo, d.estado_asistencia''', (id_estudiante,)):
+        if g in datos:
+            datos[g][estado] = n
+    conn.close()
+    return datos
+
+
 def grupo_con_codigo(codigo, excluir_id=None):
     """Etiqueta del grupo que ya usa ese código, o None. El código de grupo de INATEC no se repite."""
     codigo = (codigo or "").strip().lower()

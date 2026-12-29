@@ -487,6 +487,61 @@ tabla = est.mostrar("registro").tabla
 tabla.filtrar("rios eva")
 check("la búsqueda no exige tildes ni orden", len(tabla.tree.get_children()) == 1)
 
+
+def textos(w):
+    return [h["text"] for h in descendientes(w) if isinstance(h, (tk.Label, tk.Button))]
+
+
+reg = est.mostrar("registro")
+reg.tabla.elegir(e1)
+pump()
+check("la ficha muestra los grupos con su asistencia", any(t.startswith("Asistió a ") for t in textos(reg.panel)) and
+      "Abrir" in textos(reg.panel), textos(reg.panel))
+reg.filtrar("libres")
+check("filtra los que no tienen grupo", str(eva[0]) in reg.tabla.tree.get_children() and
+      str(e1) not in reg.tabla.tree.get_children())
+reg.tabla.elegir(eva[0])
+pump()
+check("la ficha muestra carnet y teléfono", {"C-01", "88881234", "Copiar"} <= set(textos(reg.panel)), textos(reg.panel))
+reg.cambiar_estado()
+pump()
+check("un inactivo pasa de «Sin grupo» a «Inactivos»", reg.filtros_de(reg._filas[eva[0]]) == ["inactivos"])
+db.activar_estudiante(eva[0], uid)
+reg._abrir(g)
+pump()
+ig = app.content_area.winfo_children()[0]
+check("la ficha abre el grupo en Inscripciones", ig.notebook.index("current") == 1 and ig.tab_inscripciones.grupo.id() == g)
+
+app.switch_tab("estudiantes")
+est = app.content_area.winfo_children()[0]
+car = est.mostrar("carnets")
+pump()
+check("Carnets propone la sede del grupo", car._sede == next(r[15] for r in db.obtener_todos_grupos() if r[0] == g))
+check("y muestra a los del grupo", {str(e1), str(e2)} <= set(car.tabla.tree.get_children()))
+orden = [int(i) for i in car.tabla.tree.get_children() if int(i) in (e1, e2)]
+car.filtrar("faltan")
+car.tabla.elegir(orden[0])
+pump()
+car.var_carnet.set("c-01")
+car.guardar_y_seguir()
+check("no acepta un carnet repetido", "ya es de otro" in car.lbl_error["text"] and car._actual == orden[0], car.lbl_error["text"])
+car.tabla.elegir(orden[1])
+pump()
+check("no pierde lo escrito al cambiar de fila", car._actual == orden[0] and car.var_carnet.get() == "c-01" and
+      car.tabla.id() == orden[0])
+check("no deja salir con un carnet repetido", est.mostrar("registro") is None)
+car.var_carnet.set("p-1")
+car.guardar_y_seguir()
+pump()
+check("guarda y pasa al siguiente", car._actual == orden[1] and car.tabla.id() == orden[1] and
+      ficha.carnet_de(orden[0], car._sede)[1] == "P-1", (car._actual, car.var_carnet.get()))
+car.var_carnet.set("p-2")
+check("salir guarda lo escrito", est.mostrar("registro") and ficha.carnet_de(orden[1], car._sede)[1] == "P-2")
+con = db.obtener_conexion()
+con.execute("DELETE FROM EstudianteCentros WHERE num_carnet IN ('P-1', 'P-2')")
+con.commit()
+con.close()
+
 ct = vista_grupos(2).tab_calificaciones
 ct.grupo.poner(g)
 ct._grupo_elegido()

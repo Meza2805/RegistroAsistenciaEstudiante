@@ -11,6 +11,7 @@
 ## 🚀 Funcionalidades Clave
 
 * **Gestión Multicentro:** Registra diferentes universidades o sedes (UNAN, INATEC, etc.) y asocia carnés específicos para cada estudiante en cada centro.
+* **Estudiantes:** Registro general con filtros (sin grupo, sin sexo, sin teléfono, inactivos) y la ficha de cada uno: teléfono, carnets y su asistencia en cada grupo. En **Carnets por sede** se escriben los números uno tras otro, con Enter.
 * **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, días de clase, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes. En **Inscripciones** puede registrar e inscribir a alguien nuevo en un solo paso y ver a quién le falta el sexo o el carnet. La lista se puede importar de Excel (**Inscripciones → Importar de Excel**), con su asistencia si el archivo la trae.
 * **Control de Asistencia:** Un clic o una tecla por estudiante (Presente, Ausente, Tardía, Excusa, Justificada), total en vivo y aviso de faltas seguidas, con historial, resumen por sesión y **reporte en Excel** de cualquier grupo (porcentaje por estudiante, quién está bajo el mínimo y detalle por clase).
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y hoja de notas con promedios, notas pendientes, estudiantes en riesgo y pegado desde Excel.
@@ -177,6 +178,7 @@ RegistroAsistenciaEstudiante/
     ├── grupos_view.py       # Grupos e inscripciones
     ├── calificaciones.py    # Hoja de notas
     ├── cuaderno_view.py     # Cuaderno Docente
+    ├── carnets_view.py      # Carnets de los estudiantes de una sede
     ├── inscripciones.py     # Estudiantes de un grupo
     ├── ficha_estudiante.py  # Formulario del estudiante
     ├── indicadores.py       # Barras de los mínimos de INATEC

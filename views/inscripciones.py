@@ -47,14 +47,8 @@ class InscripcionesTab(tk.Frame):
     # --- construcción ---
     def _construir_inscritos(self, parent):
         m = tk.Frame(parent, bg="white")
-        cab = tk.Frame(m, bg="white")
-        cab.pack(fill="x", pady=(0, 10))
-        self.chips = {}
-        for clave, _ in self.FILTROS:
-            b = self.chips[clave] = tk.Button(cab, relief="flat", bd=0, padx=11, pady=6, cursor="hand2",
-                                              font=(tema.FUENTE, 9, "bold"), activebackground=tema.ELEGIDO,
-                                              command=lambda c=clave: self.filtrar(c))
-            b.pack(side="left", padx=(0, 6))
+        self.chips = ui.Filtros(m, self.FILTROS, self.filtrar, ("faltan",), fijas=2)
+        self.chips.pack(fill="x", pady=(0, 10))
         pie = tk.Frame(m, bg="white")
         pie.pack(side="bottom", fill="x", pady=(12, 0))
         self.btn_editar = ui.Boton(pie, "Editar datos", self.editar)
@@ -147,15 +141,7 @@ class InscripcionesTab(tk.Frame):
                   "faltan": [d for d in self._datos if d["faltan"]]}
         if not grupos[self._filtro]:
             self._filtro = "todos"
-        for clave, texto in self.FILTROS:
-            b, n = self.chips[clave], len(grupos[clave])
-            b.pack_forget()
-            if n or clave in ("todos", "activos"):
-                b.pack(side="left", padx=(0, 6))
-            si = clave == self._filtro
-            aviso = clave == "faltan"
-            b.config(text=f"{texto}  {n}", bg=(tema.AVISO if aviso else tema.PRIMARIO) if si else
-                     "#fdf3e1" if aviso else "#e8edf1", fg="white" if si else "#8a5a0b" if aviso else tema.TINTA)
+        self.chips.pintar({k: len(v) for k, v in grupos.items()}, self._filtro)
 
         def dato(valor):
             return valor or (FALTA if self._exige else "")

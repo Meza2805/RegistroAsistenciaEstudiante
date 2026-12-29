@@ -177,6 +177,31 @@ def buscador(parent, al_cambiar, texto="Buscar…", ancho=32):
     return marco, var
 
 
+class Filtros(tk.Frame):
+    """
+    Botones que muestran una parte de la lista, cada uno con su cantidad.
+    opciones: [(clave, texto)]; avisos: las que piden atención. Las vacías se ocultan, salvo las primeras `fijas`.
+    """
+
+    def __init__(self, parent, opciones, al_cambiar, avisos=(), fijas=1):
+        super().__init__(parent, bg=parent.cget("bg"))
+        self._opciones, self._avisos, self._fijas = opciones, avisos, fijas
+        self.botones = {}
+        for clave_f, _ in opciones:
+            self.botones[clave_f] = tk.Button(self, relief="flat", bd=0, padx=9, pady=6, cursor="hand2",
+                                              font=(tema.FUENTE, 9, "bold"), activebackground=tema.ELEGIDO,
+                                              command=lambda c=clave_f: al_cambiar(c))
+
+    def pintar(self, cantidades, elegido):
+        for i, (clave_f, texto) in enumerate(self._opciones):
+            b, n, si, aviso = self.botones[clave_f], cantidades[clave_f], clave_f == elegido, clave_f in self._avisos
+            b.pack_forget()
+            if n or i < self._fijas:
+                b.pack(side="left", padx=(0, 6))
+            b.config(text=f"{texto}  {n}", bg=(tema.AVISO if aviso else tema.PRIMARIO) if si else
+                     "#fdf3e1" if aviso else "#e8edf1", fg="white" if si else "#8a5a0b" if aviso else tema.TINTA)
+
+
 def cabecera(parent, titulo, texto=""):
     """Título de la pantalla. Devuelve el marco, para añadir acciones a la derecha."""
     f = tk.Frame(parent, bg=tema.FONDO)

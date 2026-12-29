@@ -16,6 +16,12 @@ class CatalogoView(tk.Frame):
     columnas = []
     k_estado = 3  # Posición del estado en cada fila de datos; le siguen las fechas y usuarios de auditoría
     auditable = True
+    col_estado = True
+    FILTROS, avisos = [], ()  # Partes de la lista (clave, texto); la primera es «Todos». Ver filtros_de
+    ancho_panel = 0  # Mayor que cero: a la derecha va una ficha con el detalle de lo elegido
+    opcionales = "modificado", "creado"
+    minimo_larga = 120
+    ayuda_buscar = "Buscar…"
     estados = "Activo", "Inactivo"
     acciones_estado = "Desactivar", "Activar"
     al_desactivar = "No se borra: deja de ofrecerse al crear grupos y puede activarse de nuevo."
@@ -25,28 +31,41 @@ class CatalogoView(tk.Frame):
         self.usuario_id = usuario_id
         self._filas = {}
         self.auditoria = self.auditable and database.obtener_rol_usuario(usuario_id) == "Creador"
+        self._filtro = self.FILTROS[0][0] if self.FILTROS else None
         t = self
         if self.titulo:
             cab = ui.cabecera(self, self.titulo, self.texto)
-            t = ui.tarjeta(self)
-            t.pack(expand=True, fill="both", padx=20, pady=(0, 20))
+            cuerpo = tk.Frame(self, bg=tema.FONDO)
+            cuerpo.pack(expand=True, fill="both", padx=20, pady=(0, 20))
+            if self.ancho_panel:
+                self.panel = ui.tarjeta(cuerpo, width=tema.px(self.ancho_panel))
+                self.panel.pack_propagate(False)
+                self.panel.pack(side="right", fill="y", padx=(14, 0))
+            t = ui.tarjeta(cuerpo)
+            t.pack(side="left", expand=True, fill="both")
         barra = tk.Frame(t, bg="white", padx=14, pady=12)
         barra.pack(fill="x")
         ui.Boton(cab if self.titulo else barra, f"＋  {self.nuevo}", self.crear, "primario").pack(side="right")
 
         columnas = list(self.columnas)
-        if self.k_estado is not None:
+        if self.k_estado is not None and self.col_estado:
             columnas.append(("estado", "Estado", 90, "w"))
         if self.auditoria:
             columnas += [("creado", "Creado", 150, "w"), ("modificado", "Modificado", 150, "w")]
         pie = tk.Frame(t, bg="white", padx=14, pady=12)
         pie.pack(side="bottom", fill="x")
         self.tabla = ui.Tabla(t, columnas, self._elegido, self.editar,
-                              vacio=f"Todavía no hay registros.\nPulse «{self.nuevo}» para empezar.")
-        self.tabla.pack(expand=True, fill="both", padx=14)
-        ui.buscador(barra, self.tabla.filtrar)[0].pack(side="left")
+                              vacio=f"Todavía no hay registros.\nPulse «{self.nuevo}» para empezar.",
+                              opcionales=self.opcionales, minimo_larga=self.minimo_larga)
         self.lbl_total = ui.ayuda(barra, "")
-        self.lbl_total.pack(side="left", padx=14)
+        if self.FILTROS:
+            ui.buscador(barra, self.tabla.filtrar, self.ayuda_buscar)[0].pack(fill="x")
+            self.filtros = ui.Filtros(t, self.FILTROS, self.filtrar, self.avisos)
+            self.filtros.pack(fill="x", padx=14, pady=(0, 10))
+        else:
+            ui.buscador(barra, self.tabla.filtrar, self.ayuda_buscar)[0].pack(side="left")
+            self.lbl_total.pack(side="left", padx=14)
+        self.tabla.pack(expand=True, fill="both", padx=14)
 
         self.botones = [ui.Boton(pie, texto, comando) for texto, comando in [("Editar", self.editar), *self.acciones()]]
         for b in self.botones:
@@ -82,6 +101,13 @@ class CatalogoView(tk.Frame):
     def poner_estado(self, id_reg, activo):
         raise NotImplementedError
 
+    def filtros_de(self, fila):
+        """Claves de FILTROS a las que pertenece la fila, además de la primera."""
+        return ()
+
+    def detalle(self, fila):
+        """Llena self.panel con lo elegido (o None)."""
+
     def puede_cambiar(self, id_reg):
         return True
 
@@ -89,12 +115,20 @@ class CatalogoView(tk.Frame):
     def cargar(self):
         filas = self.datos()
         self._filas = {f[0]: f for f in filas}
+        if self.FILTROS:
+            partes = {f[0]: {self.FILTROS[0][0], *self.filtros_de(f)} for f in filas}
+            cantidades = {k: sum(k in p for p in partes.values()) for k, _ in self.FILTROS}
+            if not cantidades[self._filtro]:
+                self._filtro = self.FILTROS[0][0]
+            self.filtros.pintar(cantidades, self._filtro)
+            filas = [f for f in filas if self._filtro in partes[f[0]]]
         salida = []
         for f in filas:
             v, activo = list(self.valores(f)), True
             if self.k_estado is not None:
                 activo = f[self.k_estado]
-                v.append(self.estados[0 if activo else 1])
+                if self.col_estado:
+                    v.append(self.estados[0 if activo else 1])
             if self.auditoria:
                 k = self.k_estado + 1
                 v += [" · ".join(p for p in (ui.fecha_corta(f[i]), f[i + 1]) if p) for i in (k, k + 2)]
@@ -102,12 +136,18 @@ class CatalogoView(tk.Frame):
         self.tabla.poner(sorted(salida, key=lambda s: s[2] != ""))  # Los inactivos, al final
         self.lbl_total.config(text=f"{len(filas)} {'registro' if len(filas) == 1 else 'registros'}")
 
+    def filtrar(self, clave):
+        self._filtro = clave
+        self.cargar()
+
     def _elegido(self, id_reg):
         for b in self.botones:
             b.habilitar(id_reg is not None)
         if self.k_estado is not None:
             fila = self._filas.get(id_reg)
             self.btn_estado.config(text=self.acciones_estado[1 if fila and not fila[self.k_estado] else 0])
+        if self.ancho_panel:
+            self.detalle(self._filas.get(id_reg))
 
     def crear(self):
         self._formulario(None)
@@ -135,7 +175,10 @@ class CatalogoView(tk.Frame):
         if guardado is False:
             messagebox.showerror("Error", "No se pudo guardar. Revise que los datos no estén repetidos.")
             return
+        if self.FILTROS and not id_reg:
+            self._filtro = self.FILTROS[0][0]
         self.cargar()
+        self.tabla.elegir(id_reg or guardado)
         ui.avisar(self, "Cambios guardados" if id_reg else "Registro creado")
 
     def cambiar_estado(self):

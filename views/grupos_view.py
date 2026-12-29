@@ -46,6 +46,9 @@ class GruposView(tk.Frame):
         self.notebook.select(1)
         self.tab_inscripciones.refrescar()
 
+    def mostrar(self, pestana):
+        self.notebook.select(pestana)
+
     def abrir_cuaderno(self, id_grupo):
         """Muestra la pestaña del Cuaderno Docente con el grupo indicado."""
         if self.tab_cuaderno.puede_salir():

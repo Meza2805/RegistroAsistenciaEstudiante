@@ -72,14 +72,7 @@ def validar(d, f=None, sede=None):
         return f"Ese documento ya es de {repetido[2]} {repetido[3]}" + ("." if repetido[5] else ", que está inactivo.")
     if tel and d["tel"] != (f[4] if f else "") and not re.fullmatch(r"[0-9]{8}", tel):
         return "El teléfono lleva 8 dígitos."
-    if sede:
-        id_ec, anterior = carnet_de(f[0], sede[0]) if f else (None, "")
-        carnet = d["carnet"].upper()
-        if anterior and not carnet:
-            return f"El carnet no se puede dejar vacío. Tenía el {anterior}."
-        if carnet and database.verificar_carnet_duplicado(sede[0], carnet, id_ec):
-            return f"El carnet {carnet} ya es de otro estudiante de esa sede."
-    return None
+    return error_carnet(f and f[0], sede[0], d["carnet"]) if sede else None
 
 
 def guardar(d, f, id_usuario, sede=None):
@@ -92,9 +85,58 @@ def guardar(d, f, id_usuario, sede=None):
     else:
         id_est = database.insertar_estudiante(doc, nombres, apellidos, "", direccion, tel, id_usuario, sexo)
     if sede and d["carnet"]:
-        id_ec, anterior = carnet_de(id_est, sede[0])
-        if id_ec is None:
-            database.asignar_carnet_centro(id_est, sede[0], d["carnet"].upper())
-        elif anterior != d["carnet"].upper():
-            database.actualizar_carnet_centro(id_ec, sede[0], d["carnet"].upper())
+        guardar_carnet(id_est, sede[0], d["carnet"])
     return id_est
+
+
+# --- carnet ---
+def error_carnet(id_est, id_centro, carnet):
+    """Mensaje de error o None. Vacío vale mientras el estudiante no tenga uno."""
+    id_ec, anterior = carnet_de(id_est, id_centro) if id_est else (None, "")
+    if anterior and not carnet:
+        return f"El carnet no se puede dejar vacío. Tenía el {anterior}."
+    if carnet and database.verificar_carnet_duplicado(id_centro, carnet.upper(), id_ec):
+        return f"El carnet {carnet.upper()} ya es de otro estudiante de esa sede."
+    return None
+
+
+def guardar_carnet(id_est, id_centro, carnet):
+    """Asigna o corrige el carnet del estudiante en la sede. False si la base no lo aceptó."""
+    id_ec, anterior = carnet_de(id_est, id_centro)
+    if id_ec is None:
+        return database.asignar_carnet_centro(id_est, id_centro, carnet.upper())
+    return anterior == carnet.upper() or database.actualizar_carnet_centro(id_ec, id_centro, carnet.upper())
+
+
+def nombre_sede(nombre, institucion):
+    return " · ".join(p for p in (nombre, institucion) if p)
+
+
+def pedir_carnet(parent, id_est=None, id_centro=None, cambiar=False):
+    """
+    Pide el carnet de un estudiante en una sede y lo guarda. True si se guardó. Sin id_est se elige de la lista;
+    con cambiar, la sede ya no se elige.
+    """
+    sedes = {nombre_sede(c[1], c[2]): c[0] for c in database.obtener_todos_centros() if c[3] or c[0] == id_centro}
+    sede = next((k for k, v in sedes.items() if v == id_centro), next(iter(sedes)) if len(sedes) == 1 else "")
+    if id_est:
+        f = buscar(id_est)
+        estudiantes = {f"{f[3]}, {f[2]}": id_est}
+        est = ("est", "Estudiante", "fijo", next(iter(estudiantes)), None)
+    else:
+        estudiantes = {f"{e[3]}, {e[2]}  ({ui.cedula(e[1])})": e[0] for e in database.obtener_todos_estudiantes() if e[5]}
+        est = ("est", "Estudiante *", "buscar", "", sorted(estudiantes, key=ui.normalizar))
+
+    def error(d):
+        id_e, id_c = estudiantes.get(d["est"]), sedes.get(d["sede"])
+        if not id_e:
+            return "Elija un estudiante de la lista."
+        if not id_c or not d["carnet"]:
+            return "Elija la sede y escriba el número de carnet."
+        if not cambiar and carnet_de(id_e, id_c)[0]:
+            return f"Este estudiante ya tiene el carnet {carnet_de(id_e, id_c)[1]} en esa sede."
+        return error_carnet(id_e, id_c, d["carnet"])
+    d = ui.pedir(parent, "Cambiar carnet" if cambiar else "Asignar carnet",
+                 [est, ("sede", "Sede", "fijo", sede, None) if cambiar else ("sede", "Sede *", "combo", sede, list(sedes)),
+                  ("carnet", "Número de carnet *", "texto", carnet_de(id_est, id_centro)[1] if cambiar else "", None)], error)
+    return bool(d) and guardar_carnet(estudiantes[d["est"]], sedes[d["sede"]], d["carnet"])
