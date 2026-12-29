@@ -1,14 +1,14 @@
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 import database
-from cuaderno import fechas, lista
+from cuaderno import fechas
 from views import tema, ui
 from views.calificaciones import CalificacionesTab
 from views.catalogos_view import CatalogoView
 from views.copiar_grupo import CopiarGrupo
 from views.cuaderno_view import CuadernoTab
-from views.importar_estudiantes import ImportarEstudiantes
+from views.inscripciones import InscripcionesTab
 from views.permisos import verificar_permiso
 
 
@@ -115,135 +115,6 @@ class ListaGrupos(CatalogoView):
         self.cargar()
         self.tabla.elegir(id_nuevo)
         self.vista.abrir_inscripciones(id_nuevo)
-
-
-# =============================================================================
-# INSCRIPCIONES
-# =============================================================================
-
-class InscripcionesTab(tk.Frame):
-    def __init__(self, parent, usuario_id):
-        super().__init__(parent, bg="white")
-        self.usuario_id = usuario_id
-        barra = tk.Frame(self, bg="white", padx=16, pady=12)
-        barra.pack(fill="x")
-        self.grupo = ui.SelectorGrupo(barra, self._grupo_elegido, inactivos=True)
-        ui.Boton(barra, "Importar de Excel", self.importar_excel).pack(side="right", padx=(14, 0))
-        self.grupo.pack(side="left")
-
-        cuerpo = tk.Frame(self, bg="white")
-        cuerpo.pack(expand=True, fill="both", padx=16, pady=(0, 16))
-        cuerpo.rowconfigure(1, weight=1)
-        cuerpo.columnconfigure(0, weight=3, uniform="p")
-        cuerpo.columnconfigure(1, weight=2, uniform="p")
-
-        # Izquierda: inscritos
-        self.lbl_inscritos = ui.etiqueta(cuerpo, "", font=(tema.FUENTE, 11, "bold"))
-        self.lbl_inscritos.grid(row=0, column=0, sticky="w", pady=(0, 8))
-        self.inscritos = ui.Tabla(cuerpo, [("est", "Estudiante", 230, "w"), ("doc", "Documento", 135, "w"),
-                                           ("tel", "Teléfono", 85, "w"), ("estado", "Estado", 80, "w")],
-                                  lambda i: self.btn_quitar.habilitar(self._activo(i)),
-                                  vacio="Todavía no hay estudiantes en este grupo.\n"
-                                        "Elíjalos en la lista de la derecha o impórtelos de Excel.")
-        self.inscritos.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
-        self.btn_quitar = ui.Boton(cuerpo, "Quitar del grupo", self.quitar, "peligro")
-        self.btn_quitar.grid(row=2, column=0, sticky="w", pady=(12, 0))
-
-        # Derecha: disponibles
-        cab = tk.Frame(cuerpo, bg="white")
-        cab.grid(row=0, column=1, sticky="ew", pady=(0, 8))
-        ui.etiqueta(cab, "Disponibles", font=(tema.FUENTE, 11, "bold")).pack(side="left", padx=(0, 12))
-        self.disponibles = ui.Tabla(cuerpo, [("est", "Estudiante", 230, "w"), ("doc", "Documento", 135, "w")],
-                                    lambda i: self._elegidos(), self.inscribir, multiple=True,
-                                    vacio="No hay más estudiantes por inscribir.")
-        ui.buscador(cab, self.disponibles.filtrar, ancho=22)[0].pack(side="right", fill="x", expand=True)
-        self.disponibles.grid(row=1, column=1, sticky="nsew")
-        pie = tk.Frame(cuerpo, bg="white")
-        pie.grid(row=2, column=1, sticky="ew", pady=(12, 0))
-        self.btn_inscribir = ui.Boton(pie, "Inscribir", self.inscribir, "exito")
-        self.btn_inscribir.pack(side="left")
-        ui.ayuda(pie, "Ctrl o Mayús + clic para elegir varios").pack(side="left", padx=12)
-        self.refrescar()
-
-    def refrescar(self):
-        self.grupo.refrescar()
-        self.cargar()
-
-    def _grupo_elegido(self):
-        ui.Sesion.grupo = self.grupo.id()
-        self.cargar()
-
-    def _activo(self, id_ins):
-        return any(r[0] == id_ins and r[7] for r in self._datos)
-
-    def _elegidos(self):
-        n = len(self.disponibles.ids())
-        self.btn_inscribir.habilitar(n > 0)
-        self.btn_inscribir.config(text=f"Inscribir {n}" if n > 1 else "Inscribir")
-
-    def cargar(self):
-        id_g = self.grupo.id()
-        self._datos = database.obtener_estudiantes_de_grupo(id_g) if id_g else []
-        self.inscritos.poner((r[0], (f"{r[4]}, {r[3]}", ui.cedula(r[2]), r[5] or "", "Activo" if r[7] else "Retirado"),
-                              "" if r[7] else "inactivo") for r in self._datos)
-        activos = sum(1 for r in self._datos if r[7])
-        retirados = len(self._datos) - activos
-        self.lbl_inscritos.config(text=f"Inscritos: {activos}" + (f"  ·  {retirados} "
-                                  f"{'retirado' if retirados == 1 else 'retirados'}" if retirados else ""))
-        self.disponibles.poner((e[0], (f"{e[3]}, {e[2]}", ui.cedula(e[1])), "")
-                               for e in (database.obtener_estudiantes_no_inscritos(id_g) if id_g else []))
-
-    def inscribir(self):
-        id_g, ids = self.grupo.id(), self.disponibles.ids()
-        if not id_g or not ids or not verificar_permiso(self.usuario_id, "grupos", "editar"):
-            return
-        n = sum(1 for i in ids if database.inscribir_estudiante(id_g, i))
-        self.cargar()
-        if n:
-            ui.avisar(self, "Estudiante inscrito" if n == 1 else f"{n} estudiantes inscritos")
-        else:
-            messagebox.showerror("Error", "No se pudo inscribir. Puede que ya esté en el grupo.")
-
-    def importar_excel(self):
-        """Inscribe en el grupo elegido la lista de estudiantes de un archivo .xlsx."""
-        if not verificar_permiso(self.usuario_id, "grupos", "editar") or \
-                not verificar_permiso(self.usuario_id, "estudiantes", "editar"):
-            return
-        id_g = self.grupo.id()
-        if not id_g:
-            messagebox.showwarning("Atención", "Primero cree un grupo en la pestaña Grupos.")
-            return
-        ruta = filedialog.askopenfilename(title="Lista de estudiantes", filetypes=[("Libro de Excel", "*.xlsx")])
-        if not ruta:
-            return
-        try:
-            datos = lista.leer(ruta)
-        except lista.ListaInvalida as e:
-            messagebox.showerror("No se pudo importar", str(e))
-            return
-        ImportarEstudiantes(self, self.usuario_id, id_g, ruta, datos, self.cargar)
-
-    def quitar(self):
-        id_ins = self.inscritos.id()
-        if id_ins is None or not verificar_permiso(self.usuario_id, "grupos", "eliminar"):
-            return
-        if database.inscripcion_sin_registros(id_ins):
-            por_error = messagebox.askyesnocancel(
-                "Quitar del grupo",
-                "Este estudiante no tiene asistencia ni notas en el grupo.\n\n¿Lo inscribió por error?\n\n"
-                "Sí: se elimina la inscripción y no cuenta en la matrícula.\n"
-                "No: queda como retirado y cuenta en la matrícula inicial, la asistencia y la retención.")
-            if por_error is None:
-                return
-            if por_error:
-                database.eliminar_inscripcion(id_ins)
-            else:
-                database.desinscribir_estudiante(id_ins)
-        elif messagebox.askyesno("Confirmar", "¿Desea dar de baja a este estudiante?\n"
-                                 "Su historial no se borra. En el Cuaderno Docente, las clases siguientes "
-                                 "cuentan como ausencia, como pide INATEC."):
-            database.desinscribir_estudiante(id_ins)
-        self.cargar()
 
 
 # =============================================================================

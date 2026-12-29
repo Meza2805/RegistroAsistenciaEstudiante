@@ -283,14 +283,15 @@ class Tabla(tk.Frame):
     """
     Lista con búsqueda, orden por columna y mensaje cuando está vacía.
     columnas: [(clave, título, ancho, 'w' | 'center')].  El Treeview queda en .tree.
+    opcionales: columnas que se ocultan, en ese orden, cuando no caben todas.
     """
 
     def __init__(self, parent, columnas, al_elegir=None, al_abrir=None, vacio="No hay registros.", multiple=False,
-                 alto=8):
+                 alto=8, opcionales=("modificado", "creado"), minimo_larga=120):
         super().__init__(parent, bg="white")
         self._titulos = {c[0]: c[1] for c in columnas}
         self._filas, self._filtro, self._orden = [], "", None
-        self._vacio = vacio
+        self._vacio, self._opcionales, self._ocultas, self._minimo = vacio, opcionales, (), minimo_larga
         self._al_elegir = al_elegir
         self.tree = ttk.Treeview(self, columns=list(self._titulos), show="headings", height=alto,
                                  selectmode="extended" if multiple else "browse")
@@ -298,7 +299,7 @@ class Tabla(tk.Frame):
             self.tree.heading(clave_c, text=titulo, anchor=lado, command=lambda c=clave_c: self._ordenar(c))
             self.tree.column(clave_c, width=tema.px(ancho), minwidth=tema.px(40), anchor=lado, stretch=False)
         self._anchos = {c[0]: c[2] for c in columnas}
-        self.tree.bind("<Configure>", self._repartir)
+        self.tree.bind("<Configure>", lambda e: self._repartir(e.width))
         self.tree.tag_configure("par", background="#f8fafb")
         self.tree.tag_configure("inactivo", foreground="#7b8790", background="#f4f4f4")
         sb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
@@ -326,26 +327,32 @@ class Tabla(tk.Frame):
             self.tree.bind("<Double-1>", abrir)
             self.tree.bind("<Return>", lambda e: al_abrir() if self.id() else None)
 
-    def _repartir(self, e):
+    def ocultar(self, *columnas):
+        """Columnas que no se muestran por ahora."""
+        if columnas != self._ocultas:
+            self._ocultas = columnas
+            self._repartir(self.tree.winfo_width())
+
+    def _repartir(self, ancho_total):
         """
-        Reparte el ancho disponible. Si falta, primero ceden las columnas largas (hasta 120) y después se ocultan
-        'Modificado' y 'Creado': el estado y los datos cortos siempre se ven enteros.
+        Reparte el ancho disponible. Si falta, primero ceden las columnas largas (hasta minimo_larga) y después se ocultan
+        las opcionales: el estado y los datos cortos siempre se ven enteros.
         """
-        visibles = list(self._anchos)
+        visibles = [c for c in self._anchos if c not in self._ocultas]
 
         def minimo():
-            return sum(tema.px(min(self._anchos[c], 120) if self._anchos[c] > 150 else self._anchos[c]) for c in visibles)
-        for opcional in ("modificado", "creado"):
-            if opcional in visibles and minimo() > e.width:
+            return sum(tema.px(min(self._anchos[c], self._minimo) if self._anchos[c] > 150 else self._anchos[c]) for c in visibles)
+        for opcional in self._opcionales:
+            if opcional in visibles and minimo() > ancho_total:
                 visibles.remove(opcional)
         if list(self.tree["displaycolumns"]) != visibles:
             self.tree.configure(displaycolumns=visibles)
         anchos = {c: tema.px(self._anchos[c]) for c in visibles}
         largas = [c for c in visibles if self._anchos[c] > 150] or visibles
-        sobra = e.width - sum(anchos.values())
+        sobra = ancho_total - sum(anchos.values())
         total = sum(anchos[c] for c in largas)
         for c in largas:
-            anchos[c] = max(tema.px(min(self._anchos[c], 120)), anchos[c] + sobra * anchos[c] // total)
+            anchos[c] = max(tema.px(min(self._anchos[c], self._minimo)), anchos[c] + sobra * anchos[c] // total)
         for c, ancho in anchos.items():
             self.tree.column(c, width=ancho)
 

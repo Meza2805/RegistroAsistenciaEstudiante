@@ -58,6 +58,7 @@ import views.cuaderno_view as cv  # noqa: E402
 from views.grupos_view import FormGrupo  # noqa: E402
 from views.importar_estudiantes import ImportarEstudiantes  # noqa: E402
 from views.copiar_grupo import CopiarGrupo, siguiente_temporada  # noqa: E402
+from views import ficha_estudiante as ficha  # noqa: E402
 from views import tema, ui  # noqa: E402
 from views.login_view import LoginView, CambioPasswordObligatorio  # noqa: E402
 from views.setup_view import SetupView  # noqa: E402
@@ -536,6 +537,58 @@ ct.ir_a_pendiente()
 check("lleva a la nota pendiente", ct._celda == (segundo, ev), ct._celda)
 ct._cancelar()
 db.guardar_calificacion(ev, segundo, 61)
+
+it = vista_grupos(1).tab_inscripciones
+it.grupo.poner(g)
+it._grupo_elegido()
+antes = len(it._datos)
+real_pedir, PEDIDO = ficha.pedir, {}
+
+
+def pedir_ficha(parent, titulo, campos, validar):
+    """Como si el docente completara el formulario: valores iniciales más lo que indique PEDIDO."""
+    planos = [c for x in campos for c in (x if isinstance(x, list) else [x])]
+    d = {c[0]: PEDIDO.get(c[0], c[3] or "") for c in planos}
+    error = validar(d)
+    LOG.append(("ficha", titulo, error or d))
+    return None if error else d
+
+
+ficha.pedir = pedir_ficha
+it.var_buscar.set("ana lucía pérez gómez")
+check("quien no existe se puede registrar", it.btn_registrar.winfo_manager() == "pack" and not it.btn_inscribir.winfo_manager())
+PEDIDO.update(doc="001-010195-0001B", carnet="c-01")
+it._entrar()
+check("rechaza un carnet de otro estudiante de la sede", "ya es de otro" in str(ultimo()[2]) and len(it._datos) == antes, ultimo())
+PEDIDO.update(carnet="c-77")
+it._entrar()
+ana = next((d for d in it._datos if d["nombre"] == "PÉREZ GÓMEZ, ANA LUCÍA"), None)
+check("registra e inscribe en un paso, con su carnet", ana and ana["carnet"] == "C-77" and len(it._datos) == antes + 1 and
+      it.var_buscar.get() == "" and it.inscritos.id() == ana["ins"], (ultimo(), it._datos))
+check("avisa que falta el sexo", ana and ana["faltan"])
+PEDIDO.clear()
+PEDIDO.update(sexo="Femenino")
+it.filtrar("faltan")
+it.inscritos.elegir(ana["ins"])
+it.editar()
+ana = next(d for d in it._datos if d["ins"] == ana["ins"])
+check("completa los datos sin salir del grupo", ana["sexo"] == "F" and ana["carnet"] == "C-77" and not ana["faltan"], ana)
+ficha.pedir = real_pedir
+it.filtrar("todos")
+db.desinscribir_estudiante(ana["ins"])
+it.cargar()
+it.inscritos.elegir(ana["ins"])
+pump()
+check("un retirado se puede volver a inscribir", it.btn_volver.winfo_manager() == "pack" and not it.btn_quitar.winfo_manager())
+it.reinscribir()
+check("vuelve a quedar activo", next(d["activo"] for d in it._datos if d["ins"] == ana["ins"]))
+it.var_buscar.set("rios eva")
+it._entrar()
+check("Enter inscribe al único que coincide", any(d["est"] == eva[0] for d in it._datos), ultimo())
+db.eliminar_inscripcion(next(d["ins"] for d in it._datos if d["est"] == eva[0]))
+db.eliminar_inscripcion(ana["ins"])
+it.cargar()
+check("queda como estaba", len(it._datos) == antes)
 
 cu = vista_grupos(3).tab_cuaderno
 cu.refrescar(seleccionar=g)
