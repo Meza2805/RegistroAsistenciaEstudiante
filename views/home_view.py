@@ -1,90 +1,84 @@
-"""Inicio: grupos en curso con sus mínimos de INATEC, o la presentación del sistema si no hay grupos."""
+"""Inicio: los grupos activos con acceso directo a su lista, o los primeros pasos si todavía no hay grupos."""
 import tkinter as tk
 from datetime import date
-from tkinter import ttk
 
 import database
 from cuaderno import minimos
-from views import tema
+from views import tema, ui
 from views.permisos import tiene_permiso
 
-COLORES = {"ok": "#27ae60", "riesgo": "#e67e22", "bajo": "#c0392b", "sin_datos": "#b2bec3"}
+COLORES = {"ok": tema.EXITO, "riesgo": tema.AVISO, "bajo": tema.PELIGRO, "sin_datos": "#b2bec3"}
 SIMBOLOS = {"ok": "✔", "riesgo": "⚠", "bajo": "✖", "sin_datos": "·"}
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 
 
 class HomeView(tk.Frame):
-    def __init__(self, parent, docente_nombre, usuario_id=None, abrir_cuaderno=None):
-        super().__init__(parent, bg="#f1f2f6")
-        self.docente = docente_nombre
-        self.abrir_cuaderno = abrir_cuaderno
+    def __init__(self, parent, docente_nombre, usuario_id, abrir_cuaderno, pasar_lista, ir_a):
+        super().__init__(parent, bg=tema.FONDO)
+        self.abrir_cuaderno, self.pasar_lista, self.ir_a = abrir_cuaderno, pasar_lista, ir_a
+        self.con_lista = tiene_permiso(usuario_id, "asistencia", "ver")
         self.tarjetas = {}  # id_grupo -> indicadores mostrados
-        grupos = [r for r in database.obtener_todos_grupos() if r[9] and database.grupo_genera_cuaderno(r[0])] \
-            if usuario_id and tiene_permiso(usuario_id, "grupos", "ver") else []
+        grupos = [r for r in database.obtener_todos_grupos() if r[9]] \
+            if tiene_permiso(usuario_id, "grupos", "ver") or self.con_lista else []
+        ui.cabecera(self, f"¡Bienvenido, Prof. {docente_nombre}!",
+                    "Sus grupos activos" if grupos else "Sistema Profesional de Asistencia Estudiantil")
         if grupos:
-            self._tablero(grupos)
+            self._tablero(grupos, tiene_permiso(usuario_id, "grupos", "ver"))
+        elif tiene_permiso(usuario_id, "configuracion", "editar"):
+            self._primeros_pasos()
         else:
-            self._presentacion()
+            ui.ayuda(self, "Todavía no hay grupos. Pida al administrador que los cree.",
+                     font=(tema.FUENTE, 11)).pack(anchor="w", padx=20)
 
-    # --- grupos en curso ---
-    def _tablero(self, grupos):
-        cab = tk.Frame(self, bg="#f1f2f6")
-        cab.pack(fill="x", padx=40, pady=(24, 8))
-        tk.Label(cab, text=f"¡Bienvenido, Prof. {self.docente}!", font=(tema.FUENTE, 18, "bold"), bg="#f1f2f6",
-                 fg="#1e272e").pack(anchor="w")
-        tk.Label(cab, text="Cómo van sus grupos frente a los mínimos de INATEC", font=(tema.FUENTE, 11),
-                 bg="#f1f2f6", fg="#636e72").pack(anchor="w")
-
-        marco = tk.Frame(self, bg="#f1f2f6")
-        marco.pack(expand=True, fill="both", padx=(40, 20), pady=(0, 16))
-        canvas = tk.Canvas(marco, bg="#f1f2f6", highlightthickness=0)
-        sb = ttk.Scrollbar(marco, orient="vertical", command=canvas.yview)
-        lista = tk.Frame(canvas, bg="#f1f2f6")
-        ventana = canvas.create_window((0, 0), window=lista, anchor="nw")
-        lista.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(ventana, width=e.width))
-        canvas.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        canvas.pack(side="left", expand=True, fill="both")
-
-        orden = {"en_curso": 0, "sin_empezar": 1, "terminado": 2}
+    # --- grupos activos ---
+    def _tablero(self, grupos, con_cuaderno):
+        marco = tk.Frame(self, bg=tema.FONDO)
+        marco.pack(expand=True, fill="both", padx=20, pady=(0, 16))
+        lista = ui.desplazable(marco, tema.FONDO)
+        orden = {"en_curso": 0, "sin_empezar": 1, "terminado": 3}
         filas = []
         for g in grupos:
-            datos = database.obtener_datos_cuaderno(g[0])
-            filas.append((g, datos, minimos.etapa(datos)))
-        for g, datos, etapa in sorted(filas, key=lambda f: orden[f[2]["estado"]]):
-            self._tarjeta(lista, g, datos, etapa)
-        self._rueda(self, canvas)
+            if con_cuaderno and database.grupo_genera_cuaderno(g[0]):
+                datos = database.obtener_datos_cuaderno(g[0])
+                etapa = minimos.etapa(datos)
+                filas.append((orden[etapa["estado"]], g, datos, etapa))
+            else:
+                filas.append((2, g, None, None))
+        for _, g, datos, etapa in sorted(filas, key=lambda f: f[0]):
+            if datos:
+                self._tarjeta(lista, g, datos, etapa)
+            else:
+                self._tarjeta_simple(lista, g)
 
-    def _rueda(self, w, canvas):
-        """La rueda del ratón desplaza la lista (Windows: MouseWheel; Linux: botones 4 y 5)."""
-        def mover(paso):
-            if canvas.yview() != (0.0, 1.0):
-                canvas.yview_scroll(paso, "units")
-        w.bind("<MouseWheel>", lambda e: mover(-1 if e.delta > 0 else 1))
-        w.bind("<Button-4>", lambda e: mover(-1))
-        w.bind("<Button-5>", lambda e: mover(1))
-        for hijo in w.winfo_children():
-            self._rueda(hijo, canvas)
+    def _cabecera_grupo(self, c, g, detalle, terminado=False):
+        cab = tk.Frame(c, bg="white")
+        cab.pack(fill="x")
+        if self.con_lista:
+            ui.Boton(cab, "Pasar lista", lambda: self.pasar_lista(g[0]),
+                     "secundario" if terminado else "primario").pack(side="right")
+        tk.Label(cab, text=" · ".join(p for p in (database.nombre_temporada(g[19]), g[1]) if p), bg="white",
+                 fg=tema.TINTA, font=(tema.FUENTE, 13, "bold")).pack(side="left")
+        tk.Label(cab, text="   ".join(p for p in detalle if p), bg="white", fg=tema.GRIS,
+                 font=(tema.FUENTE, 10)).pack(side="left", padx=12)
+        return cab
+
+    def _tarjeta_simple(self, lista, g):
+        t = ui.tarjeta(lista, padx=20, pady=12)
+        t.pack(fill="x", pady=(0, 12), padx=(0, 12))
+        n = database.contar_estudiantes_grupo(g[0])
+        self._cabecera_grupo(t, g, (g[18], g[3], g[6], f"{n} {'estudiante' if n == 1 else 'estudiantes'}"))
 
     def _tarjeta(self, lista, g, datos, etapa):
         indicadores = self.tarjetas[g[0]] = minimos.evaluar(datos)
         orden = ["sin_datos", "ok", "riesgo", "bajo"]
         peor = max((i["nivel"] for i in indicadores), key=orden.index)
-        t = tk.Frame(lista, bg="white", highlightbackground="#dcdde1", highlightthickness=1)
-        t.pack(fill="x", pady=(0, 14), padx=(0, 12))
+        t = ui.tarjeta(lista)
+        t.pack(fill="x", pady=(0, 12), padx=(0, 12))
         tk.Frame(t, bg=COLORES[peor], width=6).pack(side="left", fill="y")
         c = tk.Frame(t, bg="white", padx=20, pady=14)
         c.pack(side="left", expand=True, fill="both")
-
-        cab = tk.Frame(c, bg="white")
-        cab.pack(fill="x")
-        tk.Button(cab, text="Abrir cuaderno", bg="#2980b9", fg="white", font=(tema.FUENTE, 9, "bold"), relief="flat",
-                  cursor="hand2", padx=12, pady=4, command=lambda: self.abrir_cuaderno(g[0])).pack(side="right")
-        tk.Label(cab, text=" · ".join(p for p in (database.nombre_temporada(g[19]), g[1]) if p), bg="white",
-                 fg="#1e272e", font=(tema.FUENTE, 13, "bold")).pack(side="left")
-        tk.Label(cab, text="   ".join(p for p in (g[18], self._avance(datos, etapa)) if p), bg="white", fg="#636e72",
-                 font=(tema.FUENTE, 10)).pack(side="left", padx=12)
+        cab = self._cabecera_grupo(c, g, (g[18], self._avance(datos, etapa)), etapa["estado"] == "terminado")
+        ui.Boton(cab, "Cuaderno", lambda: self.abrir_cuaderno(g[0])).pack(side="right", padx=8)
 
         fila = tk.Frame(c, bg="white")
         fila.pack(fill="x", pady=(10, 2))
@@ -124,10 +118,10 @@ class HomeView(tk.Frame):
         color = COLORES[i["nivel"]]
         cab = tk.Frame(f, bg="white")
         cab.pack(fill="x")
-        tk.Label(cab, text=i["nombre"], bg="white", fg="#636e72", font=(tema.FUENTE, 9)).pack(side="left")
-        tk.Label(cab, text=f"mín. {minimos.pct(i['minimo'])}", bg="white", fg="#7f8c8d",
+        tk.Label(cab, text=i["nombre"], bg="white", fg="#57636c", font=(tema.FUENTE, 9)).pack(side="left")
+        tk.Label(cab, text=f"mín. {minimos.pct(i['minimo'])}", bg="white", fg="#57636c",
                  font=(tema.FUENTE, 8)).pack(side="right")
-        tk.Label(f, text=minimos.pct(i["valor"]), bg="white", fg="#7f8c8d" if i["nivel"] == "sin_datos" else color,
+        tk.Label(f, text=minimos.pct(i["valor"]), bg="white", fg="#57636c" if i["nivel"] == "sin_datos" else color,
                  font=(tema.FUENTE, 15, "bold"), anchor="w").pack(fill="x")
         barra = tk.Canvas(f, height=12, width=80, bg="white", highlightthickness=0)
         barra.pack(fill="x")
@@ -141,55 +135,31 @@ class HomeView(tk.Frame):
         barra.bind("<Configure>", dibujar)
         return f
 
-    # --- sin grupos: presentación del sistema ---
-    def _presentacion(self):
-        # --- CARD DE BIENVENIDA ---
-        card_welcome = tk.Frame(self, bg="white", highlightbackground="#dcdde1", highlightthickness=1)
-        card_welcome.pack(padx=50, pady=(50, 20), fill="x")
-
-        # Texto de Bienvenida
-        tk.Label(card_welcome, text=f"¡Bienvenido, Prof. {self.docente}!", 
-                 font=(tema.FUENTE, 20, "bold"), bg="white", fg="#1e272e").pack(pady=(30, 10), padx=40, anchor="w")
-        
-        tk.Label(card_welcome, text="Sistema Profesional de Asistencia Estudiantil (SPAE)", 
-                 font=(tema.FUENTE, 12), bg="white", fg="#3498db").pack(padx=40, anchor="w")
-        
-        line = tk.Frame(card_welcome, bg="#f1f2f6", height=2)
-        line.pack(fill="x", padx=40, pady=20)
-
-        # --- DESCRIPCIÓN Y FUNCIONALIDAD ---
-        info_frame = tk.Frame(card_welcome, bg="white")
-        info_frame.pack(fill="x", padx=40, pady=(0, 30))
-
-        desc_text = (
-            "SPAE es una herramienta integral diseñada para optimizar el control de asistencia "
-            "en entornos académicos diversos. Permite gestionar múltiples centros educativos, "
-            "asignaturas y grupos con una estructura organizada y profesional."
-        )
-        
-        tk.Label(info_frame, text="Descripción del Sistema:", font=(tema.FUENTE, 11, "bold"), 
-                 bg="white", fg="#2f3640").pack(anchor="w", pady=(10, 5))
-        
-        lbl_desc = tk.Label(info_frame, text=desc_text, font=(tema.FUENTE, 10), 
-                            bg="white", fg="#7f8c8d", wraplength=800, justify="left")
-        lbl_desc.pack(anchor="w")
-
-        # --- GRID DE FUNCIONALIDADES (Iconos simulados) ---
-        func_container = tk.Frame(self, bg="#f1f2f6")
-        func_container.pack(fill="x", padx=50, pady=20)
-
-        # Definimos las funcionalidades clave
-        features = [
-            ("🏛️ Multicentro", "Gestión de carnés únicos por institución."),
-            ("📊 Historial", "Resumen de asistencia por sesión y por estado."),
-            ("🏫 Control Total", "Manejo de turnos, asignaturas y grupos."),
-            ("👥 Estudiantes", "Ficha técnica completa y seguimiento.")
-        ]
-
-        for i, (titulo, desc) in enumerate(features):
-            f_card = tk.Frame(func_container, bg="white", highlightbackground="#dcdde1", highlightthickness=1)
-            f_card.grid(row=0, column=i, padx=10, sticky="nsew")
-            func_container.grid_columnconfigure(i, weight=1)
-
-            tk.Label(f_card, text=titulo, font=(tema.FUENTE, 11, "bold"), bg="white", fg="#1e272e").pack(pady=(15, 5))
-            tk.Label(f_card, text=desc, font=(tema.FUENTE, 9), bg="white", fg="#7f8c8d", wraplength=150).pack(pady=(0, 15))
+    # --- sin grupos: qué falta para empezar ---
+    def _primeros_pasos(self):
+        t = ui.tarjeta(self, padx=26, pady=20)
+        t.pack(fill="x", padx=20)
+        tk.Label(t, text="Primeros pasos", bg="white", fg=tema.TINTA,
+                 font=(tema.FUENTE, 14, "bold")).pack(anchor="w")
+        ui.ayuda(t, "Complete estos datos una sola vez y podrá pasar lista.", font=(tema.FUENTE, 10)).pack(
+            anchor="w", pady=(0, 12))
+        pasos = [("Sede", "El lugar donde imparte clases", database.obtener_todos_centros, "config", "centros"),
+                 ("Año lectivo", "El año en curso", database.obtener_todos_anios, "config", "anios"),
+                 ("Asignatura", "El curso o módulo que imparte", database.obtener_todas_asignaturas, "config", "materias"),
+                 ("Turno", "El horario de clases", database.obtener_todos_turnos, "config", "turnos"),
+                 ("Grupo", "Une la asignatura, la sede, el año y el turno", database.obtener_todos_grupos, "groups", None),
+                 ("Estudiantes", "Regístrelos o impórtelos de Excel al inscribirlos en el grupo",
+                  database.obtener_todos_estudiantes, "estudiantes", None)]
+        self.pendientes = [nombre for nombre, _, leer, _, _ in pasos if not leer()]
+        for i, (nombre, texto, _, seccion, apartado) in enumerate(pasos, 1):
+            listo = nombre not in self.pendientes
+            f = tk.Frame(t, bg="white")
+            f.pack(fill="x", pady=4)
+            tk.Label(f, text="✔" if listo else str(i), width=3, pady=4, fg="white" if listo else tema.PRIMARIO,
+                     bg=tema.EXITO if listo else tema.ELEGIDO, font=(tema.FUENTE, 11, "bold")).pack(side="left")
+            tk.Label(f, text=nombre, bg="white", fg=tema.TINTA, width=12, anchor="w",
+                     font=(tema.FUENTE, 11, "bold")).pack(side="left", padx=(12, 0))
+            ui.ayuda(f, texto, font=(tema.FUENTE, 10)).pack(side="left")
+            siguiente = self.pendientes and nombre == self.pendientes[0]
+            ui.Boton(f, "Ver" if listo else "Agregar", lambda s=seccion, a=apartado: self.ir_a(s, a),
+                     "primario" if siguiente else "secundario", width=8).pack(side="right")

@@ -6,7 +6,7 @@ from tkinter import ttk, messagebox
 
 import database
 from cuaderno import fechas
-from views import tema
+from views import tema, ui
 
 
 def _fecha(texto):
@@ -38,13 +38,13 @@ def _corta(f):
     return f"{fechas.DIAS[f.weekday()][:3]} {f:%d/%m/%Y}"
 
 
-class CopiarGrupo(tk.Toplevel):
+class CopiarGrupo(ui.Dialogo):
     """Al crear, llama a al_crear(id_grupo)."""
 
     def __init__(self, parent, usuario_id, id_origen, al_crear):
-        super().__init__(parent)
-        self.usuario_id, self.id_origen, self.al_crear = usuario_id, id_origen, al_crear
         self.origen = next(r for r in database.obtener_todos_grupos() if r[0] == id_origen)
+        super().__init__(parent, "Copiar grupo", f"A partir de:  {database.etiqueta_grupo(self.origen)}")
+        self.usuario_id, self.id_origen, self.al_crear = usuario_id, id_origen, al_crear
         self.datos = database.obtener_datos_cuaderno(id_origen)
         self.plan = database.obtener_plan(id_origen)
         self.anios = {r[1]: r[0] for r in database.obtener_todos_anios() if r[3] or r[0] == self.origen[16]}
@@ -53,60 +53,33 @@ class CopiarGrupo(tk.Toplevel):
         self._fechas_plan = {}
         self._fin = None
 
-        self.title("Copiar grupo")
-        self.configure(bg="white")
-        self.transient(parent.winfo_toplevel())
+        self.resizable(True, True)
         self._construir()
         self._calcular()
-
-        self.update_idletasks()
-        w = min(max(980, self.winfo_reqwidth()), self.winfo_screenwidth() - 40)
-        h = min(self.winfo_reqheight(), self.winfo_screenheight() - 90)
-        self.geometry(f"{w}x{h}+{(self.winfo_screenwidth() - w) // 2}+"
-                      f"{max(0, (self.winfo_screenheight() - h) // 2 - 30)}")
-        self.bind("<Escape>", lambda e: self.destroy())
-        self.grab_set()
-        self.ent_codigo.focus_set()
+        self.mostrar(self.ent_codigo, 980)
 
     # --- interfaz ---
     def _construir(self):
-        tk.Label(self, text="Grupo nuevo a partir de otro", bg="#1e272e", fg="white",
-                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=10)
-        tk.Label(self, text=f"A partir de:  {database.etiqueta_grupo(self.origen)}", bg="#f1f2f6", fg="#2d3436",
-                 font=(tema.FUENTE, 10), anchor="w", padx=25).pack(fill="x", ipady=7)
-
-        pie = tk.Frame(self, bg="white", padx=25, pady=12)
-        pie.pack(side="bottom", fill="x")
-        self.btn_crear = tk.Button(pie, text="Crear grupo", bg="#27ae60", fg="white",
-                                   font=(tema.FUENTE, 10, "bold"), relief="flat", cursor="hand2", padx=20, pady=7,
-                                   command=self._crear)
-        self.btn_crear.pack(side="left", padx=(0, 10))
-        tk.Button(pie, text="Cancelar", bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 10), relief="flat",
-                  cursor="hand2", padx=20, pady=7, command=self.destroy).pack(side="left")
-        tk.Label(pie, text="No se copian estudiantes, asistencia ni notas.", bg="white", fg="#636e72",
-                 font=(tema.FUENTE, 9)).pack(side="left", padx=15)
-
-        cuerpo = tk.Frame(self, bg="white")
-        cuerpo.pack(expand=True, fill="both")
-        form = tk.Frame(cuerpo, bg="white", padx=25, pady=12)
-        form.pack(side="left", fill="y")
+        self.botones("Crear grupo", self._crear)
+        ui.ayuda(self.pie, "No se copian estudiantes, asistencia ni notas.").place(x=0, rely=.5, anchor="w")
+        cuerpo = self.cuerpo
+        form = tk.Frame(cuerpo, bg="white")
+        form.pack(side="left", fill="y", padx=(0, 25))
 
         def campo(texto, var, valores=None, ayuda=None, en=None):
             """en: fila compartida (tk.Frame) para poner dos campos lado a lado."""
             form = campo.base if en is None else tk.Frame(en, bg="white")
             if en is not None:
                 form.pack(side="left", expand=True, fill="x", padx=(0 if not en.winfo_children()[:-1] else 10, 0))
-            tk.Label(form, text=texto, bg="white", font=(tema.FUENTE, 9, "bold"), anchor="w").pack(fill="x")
+            ui.etiqueta(form, texto).pack(fill="x")
             if valores is None:
-                w = tk.Entry(form, textvariable=var, font=(tema.FUENTE, 10), bg="#f1f2f6", relief="flat",
-                             width=36 if en is None else 12)
+                w = ui.entrada(form, textvariable=var, font=(tema.FUENTE, 10), bd=5, width=36 if en is None else 14)
             else:
-                w = ttk.Combobox(form, textvariable=var, values=valores, state="readonly", font=(tema.FUENTE, 10),
-                                 width=34 if en is None else 12)
-            w.pack(fill="x", pady=(2, 2 if ayuda else 9), ipady=4)
+                w = ttk.Combobox(form, textvariable=var, values=valores, state="readonly",
+                                 width=34 if en is None else 9 if var is self.var_anio else 24)
+            w.pack(fill="x", pady=(2, 2 if ayuda else 9))
             if ayuda:
-                tk.Label(form, text=ayuda, bg="white", fg="#636e72", font=(tema.FUENTE, 9),
-                         anchor="w").pack(fill="x", pady=(0, 7))
+                ui.ayuda(form, ayuda).pack(fill="x", pady=(0, 7))
             return w
 
         campo.base = form
@@ -141,9 +114,8 @@ class CopiarGrupo(tk.Toplevel):
         marco.pack(fill="x", pady=(0, 7))
         self.vars_dias = {}
         for i, dia in enumerate(fechas.DIAS):
-            v = tk.BooleanVar(value=dia in self.datos["dias_clase"])
-            tk.Checkbutton(marco, text=dia[:3], variable=v, bg="white", activebackground="white",
-                           font=(tema.FUENTE, 9), command=self._calcular).grid(row=0, column=i)
+            v = tk.BooleanVar(self, value=dia in self.datos["dias_clase"])
+            ui.casilla(marco, dia[:3], v, command=self._calcular).grid(row=i // 4, column=i % 4, sticky="w")
             self.vars_dias[dia] = v
         campo("Otros días sin clase", self.var_sin_clase, ayuda="AAAA-MM-DD, separados por coma")
         doble = fila()
@@ -151,14 +123,13 @@ class CopiarGrupo(tk.Toplevel):
         campo("Turno *", self.var_turno, list(self.turnos), en=doble)
         for texto, var in (("Saltar los feriados nacionales", self.var_feriados),
                            ("Copiar los textos del informe (para adaptarlos)", self.var_textos)):
-            tk.Checkbutton(form, text=texto, variable=var, bg="white", activebackground="white",
-                           font=(tema.FUENTE, 9), command=self._calcular).pack(anchor="w")
+            ui.casilla(form, texto, var, command=self._calcular).pack(anchor="w")
 
         vista = tk.Frame(cuerpo, bg="white")
-        vista.pack(side="left", expand=True, fill="both", padx=(0, 25), pady=12)
+        vista.pack(side="left", expand=True, fill="both")
         self.lbl_resumen = tk.Label(vista, bg="white", font=(tema.FUENTE, 10, "bold"), anchor="w", justify="left")
         self.lbl_resumen.pack(fill="x")
-        self.lbl_detalle = tk.Label(vista, bg="white", fg="#636e72", font=(tema.FUENTE, 9), anchor="w",
+        self.lbl_detalle = tk.Label(vista, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 9), anchor="w",
                                     justify="left", wraplength=560)
         self.lbl_detalle.pack(fill="x", pady=(2, 8))
         tabla = tk.Frame(vista, bg="white")
@@ -167,7 +138,7 @@ class CopiarGrupo(tk.Toplevel):
         for c, t, w in (("#0", "Plan que se copia", 300), ("horas", "Horas", 55), ("antes", "Antes", 110),
                         ("nueva", "Fecha nueva", 125)):
             self.tree.heading(c, text=t, anchor="w")
-            self.tree.column(c, width=w, anchor="w", stretch=c == "#0")
+            self.tree.column(c, width=tema.px(w), anchor="w", stretch=c == "#0")
         sb = ttk.Scrollbar(tabla, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -213,11 +184,11 @@ class CopiarGrupo(tk.Toplevel):
         self._fin = None if error else nuevas[-1]
 
         if error:
-            self.lbl_resumen.config(text="Vista previa", fg="#2d3436")
+            self.lbl_resumen.config(text="Vista previa", fg=tema.TINTA)
             self.lbl_detalle.config(text=error)
         else:
             self.lbl_resumen.config(text=f"Del {_corta(nuevas[0])} al {_corta(nuevas[-1])}  ·  {len(nuevas)} clases",
-                                    fg="#1e8449")
+                                    fg=tema.EXITO)
             self.lbl_detalle.config(text="Se omiten: " + ", ".join(
                 f"{_corta(f)} ({m})" for f, m in omitidas.items()) if omitidas else "No cae ningún día sin clase.")
         self._pintar(antes, asignadas)
@@ -245,17 +216,14 @@ class CopiarGrupo(tk.Toplevel):
         elif not error and not (id_anio and id_turno):
             error = "Seleccione el año lectivo y el turno."
         if error:
-            messagebox.showwarning("Revise los datos", error, parent=self)
-            return
+            return self.error(error)
         en_uso = database.grupo_con_codigo(codigo)
         if en_uso:
-            messagebox.showerror("Código repetido", f"El código {codigo} ya lo usa otro grupo:\n{en_uso}", parent=self)
-            return
+            return self.error(f"El código {codigo} ya lo usa otro grupo: {en_uso}")
         if database.verificar_duplicado_grupo(self.origen[14], self.origen[15], id_anio, id_turno,
                                               codigo=codigo, temporada=temporada):
-            messagebox.showerror("Duplicado", "Ya existe un grupo de este curso en ese año y turno.\n\nEscriba el código"
-                                 + (" o la temporada" if self.con_temporada else "") + " del grupo nuevo.", parent=self)
-            return
+            return self.error("Ya existe un grupo de este curso en ese año y turno. Escriba el código"
+                              + (" o la temporada" if self.con_temporada else "") + " del grupo nuevo.")
         try:
             id_nuevo = database.copiar_grupo(
                 self.id_origen, id_anio, id_turno, codigo, temporada, inicio.isoformat(), self._fin.isoformat(),

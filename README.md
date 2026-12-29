@@ -11,12 +11,12 @@
 ## 🚀 Funcionalidades Clave
 
 * **Gestión Multicentro:** Registra diferentes universidades o sedes (UNAN, INATEC, etc.) y asocia carnés específicos para cada estudiante en cada centro.
-* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes. La lista se puede importar de Excel (**Inscripciones → 📥 Importar de Excel**), con su asistencia si el archivo la trae.
+* **Grupos e Inscripciones:** Grupos por asignatura, sede, año lectivo, turno, código de grupo y temporada (esta última solo en sedes con Cuaderno Docente), con inscripción y baja de estudiantes. La lista se puede importar de Excel (**Inscripciones → Importar de Excel**), con su asistencia si el archivo la trae.
 * **Control de Asistencia:** Un clic o una tecla por estudiante (Presente, Ausente, Tardía, Excusa, Justificada), total en vivo y aviso de faltas seguidas, con historial y resumen por sesión.
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y notas por estudiante.
 * **Cuaderno Docente INATEC:** Para sedes como CI Nicaragua, la app pide los datos que exige el formulario oficial (plan calendario, informe memoria, valoración del curso), revisa qué falta y genera el Excel con el formato oficial ya lleno.
 * **Seguridad:** Usuarios con roles y permisos por módulo, contraseñas con PBKDF2 y sal por usuario, bloqueo tras intentos fallidos y cambio obligatorio de contraseñas temporales.
-* **Interfaz "Bootstrap-Style":** Navegación fluida y moderna basada en la paleta de colores institucional.
+* **Uso sencillo:** Un mismo estilo en todas las pantallas, búsqueda en cada lista, el grupo elegido se conserva al cambiar de pantalla, los errores se muestran dentro del formulario y se avisa antes de perder cambios sin guardar. Si aún no hay grupos, el inicio guía los primeros pasos.
 * **Arquitectura de Datos Normalizada:** Base de datos relacional para evitar duplicidad de información.
 
 ---
@@ -119,15 +119,15 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
 
 ## 📘 Cuaderno Docente (INATEC)
 
-1. En **Configuración → Sedes / Centros**, marque **«Genera Cuaderno Docente (INATEC)»** en la sede (p. ej. CI Nicaragua).
-2. Al crear un grupo de esa sede, la app ofrece completar sus datos. También están en **Grupos → 📘 Cuaderno Docente**:
+1. En **Configuración → Sedes**, marque **«Genera Cuaderno Docente (INATEC)»** en la sede (p. ej. CI Nicaragua).
+2. Al crear un grupo de esa sede, la app ofrece completar sus datos. También están en **Grupos → Cuaderno Docente**:
    datos generales, plan calendario, informe memoria y valoración.
-   Para repetir un curso use **Grupos → 🔁 Copiar grupo**: copia plan, evaluaciones y textos, y
+   Para repetir un curso use **Grupos → Copiar grupo**: copia plan, evaluaciones y textos, y
    calcula las fechas según los días de clase, sin los feriados nacionales.
-3. Registre notas en **Grupos → 📝 Calificaciones** y el sexo de cada estudiante (para las estadísticas).
+3. Registre notas en **Grupos → Calificaciones** y el sexo de cada estudiante (para las estadísticas).
    La pantalla de **Inicio** muestra cómo va cada grupo frente a los mínimos de INATEC (asistencia 70 %, retención 80 %,
    rendimiento 80 %, carga horaria 90 %) y a quién conviene contactar.
-4. En **Informe y valoración**, **✍ Proponer borrador** redacta las conclusiones con las cifras del grupo; complete lo
+4. En **Informe y valoración**, **Proponer borrador** redacta las conclusiones con las cifras del grupo; complete lo
    que queda entre corchetes.
 5. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
    `plantillas/cuaderno_docente_inatec.xlsx` (formato oficial, sin datos personales).
@@ -159,10 +159,16 @@ RegistroAsistenciaEstudiante/
 ├── plantillas/              # Plantilla oficial del Cuaderno Docente (sin datos)
 ├── tests/                   # Pruebas automáticas de database.py
 └── views/                   # Módulos de interfaz
+    ├── tema.py              # Colores, letra y estilo de los controles
+    ├── ui.py                # Piezas comunes: botones, tablas, formularios y avisos
     ├── login_view.py        # Inicio de sesión y cambio obligatorio de contraseña
     ├── setup_view.py        # Creación del administrador en el primer arranque
     ├── permisos.py          # Verificación de permisos por rol
-    ├── configuracion_view.py # Sedes, años lectivos, asignaturas, turnos, roles y usuarios
+    ├── configuracion_view.py # Menú de Configuración
+    ├── catalogos_view.py    # Sedes, años lectivos, asignaturas y turnos
+    ├── roles_view.py        # Roles y permisos
+    ├── usuarios_view.py     # Usuarios y cuenta propia
+    ├── home_view.py         # Inicio: grupos activos o primeros pasos
     ├── estudiantes_view.py  # Registro de estudiantes y carnets por sede
     ├── grupos_view.py       # Grupos e inscripciones
     ├── cuaderno_view.py     # Calificaciones y Cuaderno Docente

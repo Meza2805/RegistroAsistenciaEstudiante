@@ -1,6 +1,8 @@
+import ctypes
+import os
+import sys
 import tkinter as tk
-from tkinter import ttk, messagebox
-import os 
+from tkinter import messagebox
 import database
 from database import inicializar_db
 from views.home_view import HomeView
@@ -8,11 +10,10 @@ from views.login_view import LoginView
 from views.setup_view import SetupView
 from views.permisos import tiene_permiso
 from views.configuracion_view import ConfiguracionView
-# 1. Importamos la nueva vista de Estudiantes
 from views.estudiantes_view import EstudiantesView
 from views.grupos_view import GruposView
 from views.asistencia_view import AsistenciaView
-from views import tema
+from views import tema, ui
 
 class AppAsistencia:
     def __init__(self, root):
@@ -37,12 +38,13 @@ class AppAsistencia:
             print(f"Aviso: No se cargó el icono: {e}")
         
         # --- CONFIGURACIÓN DE GEOMETRÍA ---
-        self.root.minsize(1024, 720) 
+        # En pantallas ampliadas (125 %, 150 %) la letra crece: la ventana mínima también, sin pasarse de la pantalla
+        self.root.minsize(min(tema.px(1024), root.winfo_screenwidth()), min(tema.px(720), root.winfo_screenheight() - 80))
         try:
             self.root.state('zoomed')  # Windows / macOS
         except tk.TclError:
             self.root.attributes('-zoomed', True)  # Linux (X11)
-        self.root.configure(bg="#f1f2f6") 
+        self.root.configure(bg=tema.FONDO)
 
         # --- Variables de Sesión ---
         self.usuario_id = None
@@ -81,101 +83,83 @@ class AppAsistencia:
         self.current_tab = None
         self.setup_ui()
 
+    MENU = [  # texto, clave, módulo de permisos. Configuración siempre es visible: contiene "Mi cuenta"
+        ("Inicio", "home", None),
+        ("Asistencia", "asistencia", "asistencia"),
+        ("Grupos", "groups", "grupos"),
+        ("Estudiantes", "estudiantes", "estudiantes"),
+        ("Configuración", "config", None),
+    ]
+
     def setup_ui(self):
-        """Configura la interfaz principal"""
-        self.navbar = tk.Frame(self.root, bg="#1e272e", height=70)
+        """Barra principal y área de trabajo"""
+        self.navbar = tk.Frame(self.root, bg=tema.TINTA)
         self.navbar.pack(fill="x", side="top")
-        self.navbar.pack_propagate(False)
+        tk.Label(self.navbar, text="SPAE", bg=tema.TINTA, fg="white",
+                 font=(tema.FUENTE, 16, "bold")).pack(side="left", padx=(24, 18), pady=10)
 
-        btn_logo = tk.Button(self.navbar, text="SPAE | Rafael Teach", 
-                            fg="#dcdde1", bg="#1e272e", 
-                            font=(tema.FUENTE, 14, "bold"), padx=30,
-                            relief="flat", activebackground="#1e272e", 
-                            activeforeground="white", cursor="hand2",
-                            command=lambda: self.switch_tab("home"))
-        btn_logo.pack(side="left")
-
-        nav_container = tk.Frame(self.navbar, bg="#1e272e")
-        nav_container.pack(pady=(20, 0), padx=20, side="left")
-
-        # (texto, clave, módulo de permisos). Configuración siempre es visible
-        # porque contiene "Mi Cuenta"; sus secciones se filtran por dentro.
-        menu_items = [
-            ("CONFIGURACIÓN", "config",      None),
-            ("ESTUDIANTES",   "estudiantes", "estudiantes"),
-            ("GRUPOS",        "groups",      "grupos"),
-            ("ASISTENCIA",    "asistencia",  "asistencia")
-        ]
-
-        for text, key, modulo in menu_items:
+        for texto, clave, modulo in self.MENU:
             if modulo and not tiene_permiso(self.usuario_id, modulo, "ver"):
                 continue
-            btn = tk.Button(nav_container, text=text, font=(tema.FUENTE, 9, "bold"),
-                            bg="#1e272e", fg="#95a5a6", relief="flat",
-                            activebackground="#1e272e", activeforeground="white",
-                            cursor="hand2", padx=15, pady=10,
-                            command=lambda k=key: self.switch_tab(k))
-            btn.pack(side="left")
-            self.buttons[key] = btn
-            
-            btn.bind("<Enter>", lambda e, b=btn: self.on_hover(b))
-            btn.bind("<Leave>", lambda e, b=btn: self.on_leave(b))
+            marco = tk.Frame(self.navbar, bg=tema.TINTA)
+            marco.pack(side="left", fill="y")
+            btn = tk.Button(marco, text=texto, font=(tema.FUENTE, 11), bg=tema.TINTA, fg="#c8d1d8", relief="flat", bd=0,
+                            activebackground="#2f3b44", activeforeground="white", cursor="hand2", padx=16,
+                            command=lambda k=clave: self.switch_tab(k))
+            btn.raya = tk.Frame(marco, bg=tema.TINTA, height=3)  # Se colorea en la sección actual
+            btn.raya.pack(side="bottom", fill="x")
+            btn.pack(side="top", expand=True, fill="both")
+            btn.bind("<Enter>", lambda e, b=btn: b.config(bg="#2f3b44"))
+            btn.bind("<Leave>", lambda e, b=btn: b.config(bg=tema.TINTA))
+            self.buttons[clave] = btn
 
-        user_info = tk.Frame(self.navbar, bg="#1e272e")
-        user_info.pack(side="right", padx=30, pady=15)
-        tk.Label(user_info, text=f"👤 {self.usuario_nombre}", 
-                 bg="#1e272e", fg="#ecf0f1", font=(tema.FUENTE, 10, "bold")).pack()
+        cuenta = tk.Menubutton(self.navbar, text=f"👤  {self.usuario_nombre}  ▾", bg=tema.TINTA, fg="white",
+                               activebackground="#2f3b44", activeforeground="white", relief="flat", cursor="hand2",
+                               font=(tema.FUENTE, 10), padx=16)
+        cuenta.pack(side="right", fill="y", padx=(0, 10))
+        menu = tk.Menu(cuenta, tearoff=False, font=(tema.FUENTE, 10), bg="white", fg=tema.TINTA,
+                       activebackground=tema.ELEGIDO, activeforeground=tema.TINTA)
+        menu.add_command(label="Cambiar mi contraseña", command=self.abrir_mi_cuenta)
+        menu.add_command(label="Cerrar sesión", command=self.cerrar_sesion)
+        cuenta.config(menu=menu)
 
-        self.content_area = tk.Frame(self.root, bg="#f1f2f6")
+        self.content_area = tk.Frame(self.root, bg=tema.FONDO)
         self.content_area.pack(expand=True, fill="both")
-
         self.switch_tab("home")
 
-    def switch_tab(self, key):
-        """Manejador de cambio de pestañas"""
+    def abrir_mi_cuenta(self):
+        if self.switch_tab("config"):
+            self.content_area.winfo_children()[0].mostrar("usuarios").ir_a_mi_cuenta()
+
+    def cerrar_sesion(self):
+        """Vuelve al acceso sin cerrar el programa, para que entre otra persona."""
         if not self._puede_salir():
             return
-        if self.current_tab in self.buttons:
-            self.buttons[self.current_tab].configure(fg="#95a5a6", bg="#1e272e")
+        self.navbar.destroy()
+        self.content_area.destroy()
+        ui.Sesion.grupo = None
+        self.usuario_id = None
+        self.root.withdraw()
+        self.mostrar_login()
 
-        # Limpiar el área de contenido
+    def switch_tab(self, key):
+        """Cambia de sección. False si había cambios sin guardar y el usuario decidió quedarse."""
+        if not self._puede_salir():
+            return False
+        for k, b in self.buttons.items():
+            b.config(fg="white" if k == key else "#c8d1d8")
+            b.raya.config(bg="#4aa3df" if k == key else tema.TINTA)
+        self.current_tab = key
         for widget in self.content_area.winfo_children():
             widget.destroy()
-
-        self.current_tab = key
-        if key in self.buttons:
-            self.buttons[key].configure(fg="white", bg="#2f3640")
-
-        # --- LÓGICA DE CARGA DE VISTAS ---
-        if key != "home" and key not in self.buttons:
-            key = "home"  # Módulo no permitido para este rol
-
         if key == "home":
-            view = HomeView(self.content_area, self.docente_actual, self.usuario_id, self.abrir_cuaderno)
-            view.pack(expand=True, fill="both")
-        
-        elif key == "config":
-            view = ConfiguracionView(self.content_area, self.usuario_id)
-            view.pack(expand=True, fill="both")
-        
-        # 2. Renderizamos la nueva vista de Estudiantes
-        elif key == "estudiantes":
-            view = EstudiantesView(self.content_area, self.usuario_id)
-            view.pack(expand=True, fill="both")
-
-        elif key == "groups":
-            view = GruposView(self.content_area, self.usuario_id)
-            view.pack(expand=True, fill="both")
-
-        elif key == "asistencia":
-            view = AsistenciaView(self.content_area, self.usuario_id)
-            view.pack(expand=True, fill="both")
-            
+            view = HomeView(self.content_area, self.docente_actual, self.usuario_id, self.abrir_cuaderno,
+                            self.pasar_lista, self.ir_a)
         else:
-            msg_frame = tk.Frame(self.content_area, bg="#f1f2f6")
-            msg_frame.pack(expand=True)
-            tk.Label(msg_frame, text=f"Módulo de {key.capitalize()} en desarrollo", 
-                     bg="#f1f2f6", fg="#7f8c8d", font=(tema.FUENTE, 16)).pack()
+            view = {"config": ConfiguracionView, "estudiantes": EstudiantesView, "groups": GruposView,
+                    "asistencia": AsistenciaView}[key](self.content_area, self.usuario_id)
+        view.pack(fill="both", expand=True)
+        return True
 
     def _puede_salir(self):
         """False si la vista actual tiene cambios sin guardar y el usuario decide quedarse."""
@@ -183,18 +167,25 @@ class AppAsistencia:
         return all(v.puede_salir() for v in vistas if hasattr(v, "puede_salir"))
 
     def abrir_cuaderno(self, id_grupo):
-        self.switch_tab("groups")
-        self.content_area.winfo_children()[0].abrir_cuaderno(id_grupo)
+        if self.switch_tab("groups"):
+            self.content_area.winfo_children()[0].abrir_cuaderno(id_grupo)
 
-    def on_hover(self, btn):
-        if btn["fg"] != "white": 
-            btn.configure(bg="#2c3e50", fg="#ecf0f1")
+    def ir_a(self, key, apartado=None):
+        """Abre una sección y, si se indica, uno de los apartados de su menú lateral."""
+        if self.switch_tab(key) and apartado:
+            self.content_area.winfo_children()[0].mostrar(apartado)
 
-    def on_leave(self, btn):
-        if btn["fg"] != "white":
-            btn.configure(bg="#1e272e", fg="#95a5a6")
+    def pasar_lista(self, id_grupo):
+        ui.Sesion.grupo = id_grupo
+        self.switch_tab("asistencia")
+
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # Letra nítida en pantallas ampliadas
+        except (AttributeError, OSError):
+            pass  # Windows anterior a 8.1
     root = tk.Tk()
     app = AppAsistencia(root)
     root.mainloop()

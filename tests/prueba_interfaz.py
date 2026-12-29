@@ -56,7 +56,7 @@ import views.cuaderno_view as cv  # noqa: E402
 from views.grupos_view import FormGrupo  # noqa: E402
 from views.importar_estudiantes import ImportarEstudiantes  # noqa: E402
 from views.copiar_grupo import CopiarGrupo, siguiente_temporada  # noqa: E402
-from views import tema  # noqa: E402
+from views import tema, ui  # noqa: E402
 from views.login_view import LoginView, CambioPasswordObligatorio  # noqa: E402
 from views.setup_view import SetupView  # noqa: E402
 
@@ -88,7 +88,7 @@ for k, v in {"nombre": "Rafael", "apellido": "Meza", "email": "", "username": "p
     s.entradas[k].insert(0, v)
 s.crear_admin()
 pump()
-check("rechaza contraseña débil", ultimo()[0] == "warning" and toplevels(SetupView))
+check("rechaza contraseña débil", s.lbl_error["text"] and toplevels(SetupView))
 for k in ("password", "confirma"):
     s.entradas[k].delete(0, tk.END)
     s.entradas[k].insert(0, "Profe#2026x")
@@ -115,7 +115,7 @@ lg.ent_pass.insert(0, "Profe#2026x")
 lg.intentar_login()
 pump()
 check("login correcto abre la ventana principal", root.state() != "withdrawn" and not toplevels(LoginView))
-check("menú del Creador completo", set(app.buttons) == {"config", "estudiantes", "groups", "asistencia"},
+check("menú del Creador completo", set(app.buttons) == {"home", "config", "estudiantes", "groups", "asistencia"},
       app.buttons.keys())
 
 print("4. Recorrer todas las vistas (Creador)")
@@ -125,18 +125,15 @@ for key in ["config", "estudiantes", "groups", "asistencia", "home"]:
         pump()
         if key == "config":
             cfg = app.content_area.winfo_children()[0]
-            for _, sub, _, cmd, _ in cfg.menu_options:
-                cmd()
+            for _, sub, _, _ in cfg.menu_options:
+                cfg.mostrar(sub)
                 pump()
             check("Configuración: 6 secciones", len(cfg.menu_options) == 6)
-            cfg.toggle_menu()
-            cfg.toggle_menu()
-            pump()
         if key == "estudiantes":
             ev = app.content_area.winfo_children()[0]
-            ev.mostrar_asignacion_carnets()
+            ev.mostrar("carnets")
             pump()
-            ev.mostrar_registro_maestro()
+            ev.mostrar("registro")
             pump()
         if key == "groups":
             gv = app.content_area.winfo_children()[0]
@@ -164,17 +161,13 @@ def vista_grupos(tab):
     vista = app.content_area.winfo_children()[0]
     vista.notebook.select(tab)
     pump()
-    if tab == 1:
-        vista._refrescar_combo_grupos()
-        pump()
     return vista
 
 
 gv = vista_grupos(1)
-for e in (e1, e2):
-    gv.tree_disponibles.selection_set(str(e))
-    gv._inscribir_estudiante()
-    pump()
+gv.tab_inscripciones.disponibles.tree.selection_set(str(e1), str(e2))
+gv.tab_inscripciones.inscribir()
+pump()
 check("inscribe 2 estudiantes", len([r for r in db.obtener_estudiantes_de_grupo(g) if r[7]]) == 2)
 
 
@@ -196,11 +189,11 @@ def tecla(widget, letra):
 
 g2 = db.insertar_grupo(1, 1, 1, 1, uid, "TEMP-2")
 gv = vista_grupos(1)
-check("dos temporadas del mismo curso se distinguen", set(gv._mapa_grupos.values()) == {g, g2}, gv._mapa_grupos)
+check("dos temporadas del mismo curso se distinguen", set(gv.tab_inscripciones.grupo.mapa.values()) == {g, g2}, gv.tab_inscripciones.grupo.mapa)
 db.desactivar_grupo(g2, uid)
 gv = vista_grupos(1)
-gv.var_grupo_sel.set(next(k for k, v in gv._mapa_grupos.items() if v == g))
-gv._cargar_inscripciones()
+gv.tab_inscripciones.grupo.poner(g)
+gv.tab_inscripciones._grupo_elegido()
 
 av = vista_asistencia("2026-10-01")
 check("carga lista de 2 estudiantes", len(av.estudiantes) == 2)
@@ -230,8 +223,8 @@ check("guarda sesión con 2 presentes", ses and [d[5] for d in db.obtener_detall
 
 gv = vista_grupos(1)
 ins_luis = next(r[0] for r in db.obtener_estudiantes_de_grupo(g) if r[1] == e2)
-gv.tree_inscritos.selection_set(str(ins_luis))
-gv._quitar_estudiante()
+gv.tab_inscripciones.inscritos.elegir(ins_luis)
+gv.tab_inscripciones.quitar()
 pump()
 av = vista_asistencia("2026-10-01")
 check("sesión antigua sigue mostrando al estudiante dado de baja", len(av.estudiantes) == 2)
@@ -254,8 +247,8 @@ check("normaliza la fecha", av.var_fecha.get() == "2026-10-07" and av._cargado[1
 for dia in ("2026-10-05", "2026-10-06"):
     db.eliminar_sesion(db.obtener_sesion(g, dia)[0])
 gv = vista_grupos(1)
-gv.tree_disponibles.selection_set(str(e2))
-gv._inscribir_estudiante()
+gv.tab_inscripciones.disponibles.elegir(e2)
+gv.tab_inscripciones.inscribir()
 pump()
 check("reinscribe al estudiante dado de baja", ultimo()[0] != "error" and
       len([r for r in db.obtener_estudiantes_de_grupo(g) if r[7]]) == 2, ultimo())
@@ -301,15 +294,15 @@ pump()
 check("genera el Excel del cuaderno", os.path.exists(salida_xlsx), ultimo())
 
 gv = vista_grupos(0)
-gv.tree_grupos.selection_set(str(g))
-gv._copiar_grupo()
+gv.tab_grupos.tabla.elegir(g)
+gv.tab_grupos.copiar()
 pump()
-nt = next(w for w in gv.winfo_children() if isinstance(w, CopiarGrupo))
+nt = next(w for w in gv.tab_grupos.winfo_children() if isinstance(w, CopiarGrupo))
 nt.var_inicio.set("2026-11-03")
 nt.var_clases.set("4")
 nt.var_codigo.set("cca-prueba")
 nt._crear()
-check("Copiar grupo rechaza un código en uso", ultimo()[1] == "Código repetido", ultimo())
+check("Copiar grupo rechaza un código en uso", "ya lo usa otro grupo" in nt.lbl_error["text"])
 nt.var_codigo.set("TEMP-3")
 nt.var_temporada.set("XV")
 check("sugiere la temporada siguiente", [siguiente_temporada(t) for t in ("XIII", "XIV", "XIX", "14", "")]
@@ -332,22 +325,22 @@ db.actualizar_centro(1, "Sede Central", "UNAN", uid, genera_cuaderno=1)
 fg.destroy()
 fg2.destroy()
 pump()
-check("queda en Inscripciones con el grupo nuevo", gv.notebook.index("current") == 1 and gv._grupo_id_actual() == g3)
+check("queda en Inscripciones con el grupo nuevo", gv.notebook.index("current") == 1 and gv.tab_inscripciones.grupo.id() == g3)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_lista import REPORTE, crear_xlsx  # noqa: E402
 ruta_lista = crear_xlsx(os.path.join(os.path.dirname(db.DB_NAME), "lista.xlsx"), REPORTE)
 filedialog.askopenfilename = lambda **kw: ruta_lista
-gv._importar_excel()
+gv.tab_inscripciones.importar_excel()
 pump()
-im = next(w for w in gv.winfo_children() if isinstance(w, ImportarEstudiantes))
+im = next(w for w in gv.tab_inscripciones.winfo_children() if isinstance(w, ImportarEstudiantes))
 check("la vista previa marca la cédula inválida", len(im.validos) == 2 and im.nuevos == 2, im.nuevos)
 im.var_asistencia.set(True)
 im._importar()
 pump()
 check("importa 2 estudiantes y 2 clases", len(db.obtener_estudiantes_de_grupo(g3)) == 2 and
       len(db.obtener_historial_grupo(g3)) == 2 and ultimo()[1] == "Importación terminada", ultimo())
-check("la lista de inscritos se actualiza", len(gv.tree_inscritos.get_children()) == 2)
+check("la lista de inscritos se actualiza", len(gv.tab_inscripciones.inscritos.tree.get_children()) == 2)
 
 cu = vista_grupos(3).tab_cuaderno
 cu.refrescar(seleccionar=g)
@@ -367,15 +360,135 @@ pump()
 check("Inicio abre el cuaderno del grupo",
       app.content_area.winfo_children()[0].tab_cuaderno.id_grupo() == g3)
 
-print("7. Usuario Docente: cambio obligatorio y permisos")
+print("7. Formularios y mejoras de uso")
+
+
+def escribir(formulario, valores):
+    """Llena el próximo formulario que se abra y pulsa Guardar; si hay error, lo guarda y cancela."""
+    def llenar():
+        dlg = next(w for w in descendientes(formulario) if isinstance(w, ui.FormDialogo))
+        for k, v in valores.items():
+            dlg._vars[k][0].set(v)
+        dlg._aceptar()
+        if dlg.winfo_exists():
+            LOG.append(("formulario", "error", dlg.lbl_error["text"]))
+            dlg.destroy()
+    formulario.after(50, llenar)
+
+
+def descendientes(w):
+    for h in w.winfo_children():
+        yield h
+        yield from descendientes(h)
+
+
+app.switch_tab("config")
+cfg = app.content_area.winfo_children()[0]
+sec = cfg.mostrar("turnos")
+escribir(sec, {"nombre": "noche", "inicio": "6 pm", "fin": "20:30"})
+sec.crear()
+check("Turnos entiende las horas escritas de varias formas",
+      [t[1:4] for t in db.obtener_todos_turnos()][-1] == ("NOCHE", "06:00 PM", "08:30 PM"), db.obtener_todos_turnos())
+escribir(sec, {"nombre": "x", "inicio": "8 pm", "fin": "6 pm"})
+sec.crear()
+check("Turnos rechaza terminar antes de empezar", "posterior" in ultimo()[2], ultimo())
+turno = db.obtener_todos_turnos()[-1][0]
+for esperado in (0, 1):
+    sec.tabla.elegir(turno)
+    pump()
+    sec.cambiar_estado()
+    check(f"Turnos {'activa' if esperado else 'desactiva'}", db.obtener_todos_turnos()[-1][4] == esperado)
+sec = cfg.mostrar("materias")
+materia = db.obtener_todas_asignaturas()[0][0]
+for nombre in ("Física", "Matemática"):
+    sec.tabla.elegir(materia)
+    escribir(sec, {"nombre": nombre})
+    sec.editar()
+check("editar dos veces una asignatura no mezcla los datos", db.obtener_todas_asignaturas()[0][1] == "MATEMÁTICA",
+      db.obtener_todas_asignaturas())
+app.switch_tab("estudiantes")
+est = app.content_area.winfo_children()[0]
+sec = est.mostrar("registro")
+escribir(sec, {"doc": "001-010190-0001", "nombres": "Eva", "apellidos": "Ríos"})
+sec.crear()
+check("Estudiantes rechaza una cédula incompleta", "13 números" in ultimo()[2], ultimo())
+escribir(sec, {"doc": "001-010190-0009z", "nombres": "Eva", "apellidos": "Ríos", "tel": "8888-1234"})
+sec.crear()
+eva = next((r for r in db.obtener_todos_estudiantes() if r[1] == "0010101900009Z"), None)
+check("Estudiantes registra y limpia los guiones", eva and eva[2:5] == ("EVA", "RÍOS", "88881234"), eva)
+sec = est.mostrar("carnets")
+escribir(sec, {"est": f"RÍOS, EVA  ({ui.cedula(eva[1])})", "carnet": "c-01"})
+sec.crear()
+check("Carnets asigna", [r[5] for r in db.obtener_todos_carnets()] == ["C-01"], ultimo())
+tabla = est.mostrar("registro").tabla
+tabla.filtrar("rios eva")
+check("la búsqueda no exige tildes ni orden", len(tabla.tree.get_children()) == 1)
+
+ct = vista_grupos(2).tab_calificaciones
+ct.grupo.poner(g)
+ct._grupo_elegido()
+primero, segundo = ct.tree_notas.get_children()[:2]
+ct._editar_celda(primero, f"e{ev}")
+ct._editor.delete(0, tk.END)
+ct._editor.insert(0, "75,5")
+ct._mover_editor(1)
+check("Enter guarda la nota y pasa al siguiente", db.obtener_calificaciones(g).get((ev, int(primero))) == 75.5 and
+      ct._celda[0] == segundo and ct.tree_notas.set(primero, "total") == "75.5", db.obtener_calificaciones(g))
+ct._editor.delete(0, tk.END)
+ct._editor.insert(0, "101")
+check("rechaza una nota mayor que el puntaje", not ct._guardar_celda() and ultimo()[1] == "Nota inválida", ultimo())
+ct._cerrar_editor()
+
+cu = vista_grupos(3).tab_cuaderno
+cu.refrescar(seleccionar=g)
+cu._vars_datos["aula"][0].set("Lab 2")
+messagebox.askyesnocancel = lambda *a, **k: None
+app.switch_tab("home")
+check("no se pierde lo escrito en el cuaderno al cambiar de pantalla", app.current_tab == "groups" and
+      cu._vars_datos["aula"][0].get() == "Lab 2")
+cu._cargar_plan()
+cu.cargar_unidades()
+check("tocar el plan no borra lo escrito en otros pasos", cu._vars_datos["aula"][0].get() == "Lab 2")
+messagebox.askyesnocancel = responder
+app.switch_tab("home")
+check("al responder que sí, lo guarda y sale", app.current_tab == "home" and db.obtener_cuaderno(g)["aula"] == "Lab 2")
+
+app.switch_tab("asistencia")
+av = app.content_area.winfo_children()[0]
+hist = av.tab_historial
+av.notebook.select(1)
+pump()
+hist.grupo.poner(g)
+hist._grupo_elegido()
+pump()
+check("el historial se abre con la última clase", hist.sesiones.id() is not None and
+      len(hist.detalle.tree.get_children()) == 2)
+fecha = hist._clases[hist.sesiones.id()][0]
+hist.corregir()
+pump()
+check("desde el historial se abre la clase para corregirla", av.notebook.index("current") == 0 and
+      av.tab_lista._cargado == (g, fecha), av.tab_lista._cargado)
+
+app.switch_tab("config")
+rv = app.content_area.winfo_children()[0].mostrar("roles")
+pump()
+roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
+rv.lista.tabla.elegir(roles["Docente"])
+pump()
+antes = db.obtener_permisos_rol(roles["Docente"])
+rv.vars["usuarios", "ver"].set(True)
+rv._cambio()
+messagebox.askyesnocancel = lambda *a, **k: False
+app.switch_tab("home")
+check("descartar los permisos cambiados no los guarda", db.obtener_permisos_rol(roles["Docente"]) == antes)
+messagebox.askyesnocancel = responder
+
+print("8. Usuario Docente: cambio obligatorio y permisos")
 roles = {r[1]: r[0] for r in db.obtener_todos_roles()}
 db.insertar_usuario("docente", "Temp#2026x", None, "Doc", None, roles["Docente"], uid)
-for w in app.root.winfo_children():
-    if isinstance(w, tk.Frame):
-        w.destroy()
-root.withdraw()
-app.mostrar_login()
+app.cerrar_sesion()
 pump()
+check("cerrar sesión vuelve al acceso", root.state() == "withdrawn" and len(toplevels(LoginView)) == 1)
 lg = toplevels(LoginView)[0]
 lg.ent_user.insert(0, "docente")
 lg.ent_pass.insert(0, "Temp#2026x")
@@ -388,7 +501,7 @@ c.ent_nueva.insert(0, "Temp#2026x")
 c.ent_confirma.insert(0, "Temp#2026x")
 c._guardar()
 pump()
-check("rechaza repetir la temporal", "diferente" in (ultimo()[2] or ""))
+check("rechaza repetir la temporal", "diferente" in c.lbl_error["text"])
 c.ent_nueva.delete(0, tk.END)
 c.ent_confirma.delete(0, tk.END)
 c.ent_nueva.insert(0, "Docente#2026")
@@ -401,10 +514,10 @@ pump()
 cfg = app.content_area.winfo_children()[0]
 check("Docente en Configuración solo ve Usuarios (Mi Cuenta)", [o[1] for o in cfg.menu_options] == ["usuarios"],
       [o[1] for o in cfg.menu_options])
-uv = cfg.work_area.winfo_children()[0]
+uv = cfg.area.winfo_children()[0]
 check("Docente no ve la lista de usuarios", len(uv.notebook.tabs()) == 1)
 gv = vista_grupos(0)
-gv._abrir_form_grupo()
+gv.tab_grupos.crear()
 pump()
 check("Docente no puede crear grupos", ultimo()[1] == "Acceso denegado", ultimo())
 gv = vista_grupos(3)
@@ -415,7 +528,7 @@ pump()
 av = app.content_area.winfo_children()[0]
 av.notebook.select(1)
 pump()
-av._eliminar_sesion()
+av.tab_historial.eliminar()
 pump()
 check("Docente no puede eliminar sesiones", ultimo()[1] == "Acceso denegado", ultimo())
 

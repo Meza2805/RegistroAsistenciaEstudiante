@@ -5,58 +5,36 @@ from tkinter import ttk, messagebox
 
 import database
 from cuaderno.lista import limpiar_cedula
-from views import tema
-from views.cuaderno_view import pedir
+from views import tema, ui
 
 SEXOS = {"Femenino": "F", "Masculino": "M", "Sin indicar": None}
 
 
-def _cedula_visual(c):
-    return f"{c[:3]}-{c[3:9]}-{c[9:]}" if len(c) == 14 else c
-
-
-class ImportarEstudiantes(tk.Toplevel):
+class ImportarEstudiantes(ui.Dialogo):
     """lista: resultado de cuaderno.lista.leer. Al terminar llama a al_importar()."""
 
     def __init__(self, parent, usuario_id, id_grupo, ruta, lista, al_importar):
-        super().__init__(parent)
+        self.grupo = next(r for r in database.obtener_todos_grupos() if r[0] == id_grupo)
+        super().__init__(parent, "Importar estudiantes de Excel",
+                         f"Archivo:  {os.path.basename(ruta)}\nSe inscriben en:  {database.etiqueta_grupo(self.grupo)}")
         self.usuario_id, self.id_grupo, self.al_importar = usuario_id, id_grupo, al_importar
         self.lista = lista
-        self.grupo = next(r for r in database.obtener_todos_grupos() if r[0] == id_grupo)
-        self.title("Importar estudiantes")
-        self.configure(bg="white")
-        self.transient(parent.winfo_toplevel())
-        self._construir(ruta)
+        self.resizable(True, True)
+        self._construir()
         self._pintar()
+        self.mostrar(ancho=1000)
 
-        self.update_idletasks()
-        w = min(max(980, self.winfo_reqwidth()), self.winfo_screenwidth() - 40)
-        h = min(self.winfo_reqheight(), self.winfo_screenheight() - 90)
-        self.geometry(f"{w}x{h}+{(self.winfo_screenwidth() - w) // 2}+"
-                      f"{max(0, (self.winfo_screenheight() - h) // 2 - 30)}")
-        self.bind("<Escape>", lambda e: self.destroy())
-        self.grab_set()
-        self.focus_force()
-
-    def _construir(self, ruta):
-        tk.Label(self, text="Importar estudiantes de Excel", bg="#1e272e", fg="white",
-                 font=(tema.FUENTE, 12, "bold")).pack(fill="x", ipady=10)
-        tk.Label(self, text=f"Archivo:  {os.path.basename(ruta)}\nSe inscriben en:  "
-                 f"{database.etiqueta_grupo(self.grupo)}", bg="#f1f2f6", fg="#2d3436", font=(tema.FUENTE, 10),
-                 anchor="w", justify="left", padx=25).pack(fill="x", ipady=7)
+    def _construir(self):
         codigo = self.lista["codigo"]
         if codigo and self.grupo[18] and codigo.strip().lower() != self.grupo[18].strip().lower():
-            tk.Label(self, text=f"⚠  El archivo es del grupo {codigo}, pero este grupo es {self.grupo[18]}. "
+            tk.Label(self.cuerpo, text=f"⚠  El archivo es del grupo {codigo}, pero este grupo es {self.grupo[18]}. "
                      "Revise que sea el correcto.", bg="#fdebd0", fg="#a04000", font=(tema.FUENTE, 10, "bold"),
-                     anchor="w", padx=25).pack(fill="x", ipady=6)
-
-        pie = tk.Frame(self, bg="white", padx=25, pady=12)
-        pie.pack(side="bottom", fill="x")
-        self.btn = tk.Button(pie, bg="#27ae60", fg="white", font=(tema.FUENTE, 10, "bold"), relief="flat",
-                             cursor="hand2", padx=20, pady=7, command=self._importar)
-        self.btn.pack(side="left", padx=(0, 10))
-        tk.Button(pie, text="Cancelar", bg="#ecf0f1", fg="#2d3436", font=(tema.FUENTE, 10), relief="flat",
-                  cursor="hand2", padx=20, pady=7, command=self.destroy).pack(side="left")
+                     anchor="w", padx=12).pack(fill="x", ipady=6, pady=(0, 10))
+        fila = tk.Frame(self.pie, bg="white")
+        fila.pack(side="bottom", fill="x")
+        self.btn = ui.Boton(fila, "Importar", self._importar, "exito")
+        self.btn.pack(side="right")
+        ui.Boton(fila, "Cancelar", self.destroy).pack(side="right", padx=10)
 
         self.var_asistencia = tk.BooleanVar(value=False)
         existentes = {s[1] for s in database.obtener_historial_grupo(self.id_grupo)}
@@ -67,26 +45,24 @@ class ImportarEstudiantes(tk.Toplevel):
             omitidas = len(self.lista["fechas"]) - len(self.fechas)
             if omitidas:
                 texto += f"  ({omitidas} ya registradas no se tocan)"
-            tk.Checkbutton(self, text=texto, variable=self.var_asistencia, bg="white", activebackground="white",
-                           font=(tema.FUENTE, 10)).pack(side="bottom", anchor="w", padx=21)
+            ui.casilla(self.pie, texto, self.var_asistencia).pack(side="top", anchor="w", pady=(0, 8))
 
-        self.lbl = tk.Label(self, bg="white", font=(tema.FUENTE, 10, "bold"), anchor="w")
-        self.lbl.pack(fill="x", padx=25, pady=(10, 0))
-        tk.Label(self, text="El nombre completo se separó en nombres y apellidos de forma automática. "
-                 "Doble clic en una fila para corregirla.", bg="white", fg="#636e72", font=(tema.FUENTE, 9),
-                 anchor="w").pack(fill="x", padx=25, pady=(0, 6))
-        tabla = tk.Frame(self, bg="white")
-        tabla.pack(expand=True, fill="both", padx=25, pady=(0, 6))
+        self.lbl = tk.Label(self.cuerpo, bg="white", font=(tema.FUENTE, 11, "bold"), anchor="w")
+        self.lbl.pack(fill="x")
+        ui.ayuda(self.cuerpo, "El nombre completo se separó en nombres y apellidos de forma automática. "
+                 "Doble clic en una fila para corregirla.").pack(fill="x", pady=(0, 8))
+        tabla = tk.Frame(self.cuerpo, bg="white")
+        tabla.pack(expand=True, fill="both")
         cols = (("n", "#", 35), ("nombres", "Nombres", 210), ("apellidos", "Apellidos", 210),
-                ("cedula", "Cédula", 140), ("sexo", "Sexo", 45), ("estado", "Estado", 75),
+                ("cedula", "Cédula", 140), ("sexo", "Sexo", 50), ("estado", "Estado", 80),
                 ("resultado", "Qué se hará", 235))
         self.tree = ttk.Treeview(tabla, columns=[c[0] for c in cols], show="headings", height=14,
                                  selectmode="browse")
         for c, t, w in cols:
             self.tree.heading(c, text=t, anchor="w")
-            self.tree.column(c, width=w, anchor="w", stretch=c in ("nombres", "apellidos", "resultado"))
+            self.tree.column(c, width=tema.px(w), anchor="w", stretch=c in ("nombres", "apellidos", "resultado"))
         self.tree.tag_configure("error", background="#fadbd8")
-        self.tree.tag_configure("igual", foreground="#7f8c8d")
+        self.tree.tag_configure("igual", foreground="#7b8790")
         sb = ttk.Scrollbar(tabla, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -116,25 +92,25 @@ class ImportarEstudiantes(tk.Toplevel):
                     texto = "Ya registrado: se inscribe" if c in registrados else "Nuevo: se registra e inscribe"
             vistas.add(c)
             self.tree.insert("", "end", iid=str(i), tags=(tag,), values=(
-                i + 1, e["nombres"], e["apellidos"], _cedula_visual(c) or e["cedula_original"] or "-",
+                i + 1, e["nombres"], e["apellidos"], ui.cedula(c) or e["cedula_original"] or "-",
                 e["sexo"] or "-", "Activo" if e["activo"] else "Retirado", texto))
         errores = len(self.lista["estudiantes"]) - len(self.validos)
         self.lbl.config(text=f"{len(self.lista['estudiantes'])} estudiantes en el archivo  ·  {nuevos} por inscribir"
                         + (f"  ·  {errores} con problemas" if errores else ""),
-                        fg="#c0392b" if errores else "#1e8449")
+                        fg=tema.PELIGRO if errores else tema.EXITO)
         self.nuevos = nuevos
-        self.btn.config(text=f"Inscribir {nuevos}" if nuevos else "Importar",
-                        state="normal" if nuevos or (self.validos and self.fechas) else "disabled")
+        self.btn.config(text=f"Inscribir {nuevos}" if nuevos else "Importar")
+        self.btn.habilitar(bool(nuevos or (self.validos and self.fechas)))
 
     def _editar(self, _evento=None):
         sel = self.tree.selection()
         if not sel:
             return
         e = self.lista["estudiantes"][int(sel[0])]
-        d = pedir(self, "Corregir estudiante", [
+        d = ui.pedir(self, "Corregir estudiante", [
             ("nombres", "Nombres *", "texto", e["nombres"], None),
             ("apellidos", "Apellidos *", "texto", e["apellidos"], None),
-            ("cedula", "Cédula o partida *", "texto", _cedula_visual(e["cedula"]) or e["cedula_original"], None),
+            ("cedula", "Cédula o partida *", "texto", ui.cedula(e["cedula"]) or e["cedula_original"], None),
             ("telefono", "Teléfono", "texto", e["telefono"], None),
             ("sexo", "Sexo", "combo", next(k for k, v in SEXOS.items() if v == e["sexo"]), list(SEXOS)),
         ], lambda d: ("Complete los nombres y los apellidos." if not (d["nombres"] and d["apellidos"]) else

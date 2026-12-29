@@ -6,7 +6,7 @@ from tkinter import ttk, messagebox
 import database
 from cuaderno import fechas
 from cuaderno.generador import AUSENTE, PRESENTE
-from views import tema
+from views import tema, ui
 from views.permisos import verificar_permiso
 
 ESTADOS = {  # código: (nombre, color, fondo de la fila)
@@ -21,8 +21,6 @@ FOCO = "#2d3436"
 
 
 class PasarListaTab(tk.Frame):
-    _ultimo_grupo = None  # Se conserva al salir y volver a la pantalla
-
     def __init__(self, parent, usuario_id):
         super().__init__(parent, bg="white")
         self.usuario_id = usuario_id
@@ -39,26 +37,21 @@ class PasarListaTab(tk.Frame):
 
     # --- interfaz ---
     def _construir(self):
-        def boton(parent, texto, color, comando, fg="white", **kw):
-            return tk.Button(parent, text=texto, bg=color, fg=fg, font=(tema.FUENTE, 10, "bold"), relief="flat",
-                             cursor="hand2", padx=12, pady=4, command=comando, **kw)
-
-        sel = tk.Frame(self, bg="#f8f9fa", padx=20, pady=12)
+        sel = tk.Frame(self, bg="white", padx=20, pady=12)
         sel.pack(fill="x")
-        tk.Label(sel, text="Grupo:", bg="#f8f9fa", font=(tema.FUENTE, 10, "bold")).pack(side="left")
+        ui.etiqueta(sel, "Grupo", font=(tema.FUENTE, 10, "bold")).pack(side="left")
         self.var_grupo = tk.StringVar()
-        self.cmb_grupo = ttk.Combobox(sel, textvariable=self.var_grupo, state="readonly", font=(tema.FUENTE, 10))
+        self.cmb_grupo = ttk.Combobox(sel, textvariable=self.var_grupo, state="readonly")
         self.cmb_grupo.bind("<<ComboboxSelected>>", lambda e: self._cambio())
-        boton(sel, "Hoy", "#dfe6e9", lambda: self._ir_a(date.today()), fg="#2d3436").pack(side="right", padx=(6, 0))
-        boton(sel, "▶", "#dfe6e9", lambda: self._mover_dia(1), fg="#2d3436").pack(side="right")
+        ui.Boton(sel, "Hoy", lambda: self._ir_a(date.today())).pack(side="right", padx=(6, 0))
+        ui.Boton(sel, "▶", lambda: self._mover_dia(1), padx=10).pack(side="right")
         self.var_fecha = tk.StringVar(value=date.today().isoformat())
-        self.ent_fecha = tk.Entry(sel, textvariable=self.var_fecha, font=(tema.FUENTE, 11), width=11, relief="flat",
-                                  bg="white", justify="center", highlightthickness=1, highlightbackground="#dfe6e9")
-        self.ent_fecha.pack(side="right", padx=4, ipady=4)
+        self.ent_fecha = ui.entrada(sel, textvariable=self.var_fecha, width=11, justify="center", bd=5)
+        self.ent_fecha.pack(side="right", padx=4)
         for evento in ("<Return>", "<FocusOut>"):
             self.ent_fecha.bind(evento, lambda e: self._cambio())
-        boton(sel, "◀", "#dfe6e9", lambda: self._mover_dia(-1), fg="#2d3436").pack(side="right")
-        tk.Label(sel, text="Fecha:", bg="#f8f9fa", font=(tema.FUENTE, 10, "bold")).pack(side="right", padx=(15, 6))
+        ui.Boton(sel, "◀", lambda: self._mover_dia(-1), padx=10).pack(side="right")
+        ui.etiqueta(sel, "Fecha", font=(tema.FUENTE, 10, "bold")).pack(side="right", padx=(15, 8))
         self.cmb_grupo.pack(side="left", padx=8, expand=True, fill="x")
 
         # Resumen en vivo
@@ -68,12 +61,11 @@ class PasarListaTab(tk.Frame):
         izq.pack(side="left")
         self.lbl_total = tk.Label(izq, bg="white", fg="#1e272e", font=(tema.FUENTE, 20, "bold"))
         self.lbl_total.pack(side="left")
-        self.lbl_detalle = tk.Label(izq, bg="white", fg="#636e72", font=(tema.FUENTE, 10), justify="left", anchor="w")
+        self.lbl_detalle = tk.Label(izq, bg="white", fg="#57636c", font=(tema.FUENTE, 10), justify="left", anchor="w")
         self.lbl_detalle.pack(side="left", padx=14)
-        self.btn_guardar = boton(res, "💾  Guardar  (Ctrl+S)", "#27ae60", self._pedir_guardar, state="disabled")
+        self.btn_guardar = ui.Boton(res, "Guardar  (Ctrl+S)", self._pedir_guardar, "exito")
         self.btn_guardar.pack(side="right")
-        self.btn_resto = boton(res, "✔  Los demás, presentes", "#eafaf1", self.marcar_resto, fg="#1e8449",
-                               state="disabled")
+        self.btn_resto = ui.Boton(res, "Los demás, presentes", self.marcar_resto)
         self.btn_resto.pack(side="right", padx=10)
         self.barra = tk.Canvas(self, height=8, bg="#eef1f4", highlightthickness=0)
         self.barra.pack(fill="x", padx=20)
@@ -82,7 +74,7 @@ class PasarListaTab(tk.Frame):
         self.lbl_aviso = tk.Label(self, bg="white", font=(tema.FUENTE, 10), anchor="w")
         self.lbl_aviso.pack(fill="x", padx=20, pady=(8, 2))
         tk.Label(self, text="Teclado:  P presente   A ausente   T tardía   E excusa   J justificada   "
-                 "↑ ↓ cambiar de estudiante", bg="white", fg="#7f8c8d", font=(tema.FUENTE, 9),
+                 "↑ ↓ cambiar de estudiante", bg="white", fg="#57636c", font=(tema.FUENTE, 9),
                  anchor="w").pack(side="bottom", fill="x", padx=20, pady=(2, 8))
 
         marco = tk.Frame(self, bg="white")
@@ -116,9 +108,18 @@ class PasarListaTab(tk.Frame):
     def refrescar_grupos(self):
         self._mapa = {database.etiqueta_grupo(r): r[0] for r in database.obtener_todos_grupos() if r[9]}
         self.cmb_grupo["values"] = list(self._mapa)
-        if self.var_grupo.get() not in self._mapa:
-            anterior = next((k for k, v in self._mapa.items() if v == PasarListaTab._ultimo_grupo), None)
-            self.var_grupo.set(anterior or next(iter(self._mapa), ""))
+        elegido = next((k for k, v in self._mapa.items() if v == ui.Sesion.grupo), self.var_grupo.get())
+        self.var_grupo.set(elegido if elegido in self._mapa else next(iter(self._mapa), ""))
+        self.cargar()
+
+    def abrir(self, id_grupo, texto_fecha):
+        """Muestra la lista de un grupo en una fecha. Un grupo inactivo no puede abrirse aquí."""
+        etiqueta = next((k for k, v in self._mapa.items() if v == id_grupo), None)
+        if etiqueta is None:
+            messagebox.showwarning("Grupo inactivo", "Active el grupo para corregir su asistencia.")
+            return
+        self.var_grupo.set(etiqueta)
+        self.var_fecha.set(texto_fecha)
         self.cargar()
 
     def id_grupo(self):
@@ -185,7 +186,7 @@ class PasarListaTab(tk.Frame):
         self.id_sesion, self.pendiente, self._foco = None, False, 0
         previas = {}
         if id_g and f:
-            PasarListaTab._ultimo_grupo = id_g
+            ui.Sesion.grupo = id_g
             sesion = database.obtener_sesion(id_g, f.isoformat())
             detalle = database.obtener_detalle_sesion(sesion[0]) if sesion else []
             self.id_sesion = sesion[0] if sesion else None
@@ -206,7 +207,7 @@ class PasarListaTab(tk.Frame):
             self.canvas.focus_set()
 
     def _avisar(self, id_g, f):
-        texto, color = "", "#636e72"
+        texto, color = "", "#57636c"
         if not id_g:
             texto = "No hay grupos activos. Cree uno en la sección Grupos."
         elif not f:
@@ -230,13 +231,13 @@ class PasarListaTab(tk.Frame):
         for i, (id_est, cedula, nombres, apellidos) in enumerate(self.estudiantes):
             fila = tk.Frame(self.lista, bg="white", highlightthickness=2, highlightbackground="white")
             fila.pack(fill="x", pady=1)
-            partes = [tk.Label(fila, text=str(i + 1), width=3, bg="white", fg="#7f8c8d", font=(tema.FUENTE, 10)),
+            partes = [tk.Label(fila, text=str(i + 1), width=3, bg="white", fg="#57636c", font=(tema.FUENTE, 10)),
                       tk.Label(fila, text=f"{apellidos}, {nombres}", bg="white", fg="#1e272e", anchor="w",
                                font=(tema.FUENTE, 11, "bold"))]
             partes[0].pack(side="left", padx=(4, 0), pady=6)
             botones = {}
             for cod in reversed(ESTADOS):
-                b = tk.Label(fila, text=ESTADOS[cod][0], width=10, bg=SIN_MARCAR, fg="#636e72", cursor="hand2",
+                b = tk.Label(fila, text=ESTADOS[cod][0], width=10, bg=SIN_MARCAR, fg="#57636c", cursor="hand2",
                              font=(tema.FUENTE, 9, "bold"), pady=5)
                 b.pack(side="right", padx=2)
                 b.bind("<Button-1>", lambda e, k=i, c=cod: self._clic(k, c))
@@ -250,7 +251,7 @@ class PasarListaTab(tk.Frame):
                 self._rueda(chip)
             obs = self._observaciones.get(id_est)
             if obs:
-                partes.append(tk.Label(fila, text=obs, bg="white", fg="#636e72", font=(tema.FUENTE, 9, "italic")))
+                partes.append(tk.Label(fila, text=obs, bg="white", fg="#57636c", font=(tema.FUENTE, 9, "italic")))
                 partes[2].pack(side="right", padx=10)
             partes[1].pack(side="left", padx=6, expand=True, fill="x")
             for w in [fila] + partes:
@@ -277,7 +278,7 @@ class PasarListaTab(tk.Frame):
         for w in [fila] + partes:
             w.config(bg=fondo)
         for cod, b in botones.items():
-            b.config(bg=ESTADOS[cod][1] if cod == actual else SIN_MARCAR, fg="white" if cod == actual else "#636e72")
+            b.config(bg=ESTADOS[cod][1] if cod == actual else SIN_MARCAR, fg="white" if cod == actual else "#57636c")
         if fila.cget("highlightbackground") != FOCO:
             fila.config(highlightbackground=fondo)
 
@@ -354,8 +355,8 @@ class PasarListaTab(tk.Frame):
             f"asisten  ({asisten / total * 100:.0f} %)\n" + (" · ".join(partes) + ("  ·  " if n[None] else "")
                                                              if partes else "")
             + (f"{n[None]} sin marcar" if n[None] else "")))
-        self.btn_resto.config(state="normal" if n[None] else "disabled")
-        self.btn_guardar.config(state="normal" if self.pendiente else "disabled")
+        self.btn_resto.habilitar(n[None] > 0)
+        self.btn_guardar.habilitar(self.pendiente)
         self._pintar_barra()
 
     def _pintar_barra(self):
