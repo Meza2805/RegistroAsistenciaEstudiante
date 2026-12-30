@@ -519,6 +519,20 @@ class Libro:
         self._partes[parte] = re.sub(r"<xdr:(oneCellAnchor|twoCellAnchor)[^>]*>(.*?)</xdr:\1>", fijar,
                                      self._texto(parte), flags=re.S).encode("utf-8")
 
+    def quitar_imagen(self, hoja, r_id):
+        """Quita una imagen de la hoja y su archivo, si ninguna otra lo usa."""
+        parte = self._dibujo(hoja)
+        rels = parte.replace("drawings/", "drawings/_rels/") + ".rels"
+        archivo = re.search(rf'<Relationship [^>]*Id="{r_id}"[^>]*Target="\.\./([^"]+)"[^>]*/>', self._texto(rels))
+        self._partes[parte] = re.sub(
+            r"<xdr:(oneCellAnchor|twoCellAnchor)[^>]*>.*?</xdr:\1>",
+            lambda m: "" if f'r:embed="{r_id}"' in m.group(0) else m.group(0), self._texto(parte), flags=re.S).encode("utf-8")
+        self._partes[rels] = self._texto(rels).replace(archivo.group(0), "").encode("utf-8")
+        media = archivo.group(1)
+        if not any(f'"../{media}"' in self._texto(p) for p in self._orden if p.endswith(".rels")):
+            self._orden.remove(f"xl/{media}")
+            del self._partes[f"xl/{media}"]
+
     def abrir_en_la_primera_hoja(self):
         wb = re.sub(r'\s(?:activeTab|firstSheet)="\d+"', "", self._texto("xl/workbook.xml"))
         self._partes["xl/workbook.xml"] = wb.encode("utf-8")

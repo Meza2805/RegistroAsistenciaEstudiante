@@ -533,10 +533,17 @@ def inicializar_db(recrear=False):
                                        ("UnidadesGrupo", "capacidad", "TEXT"),
                                        ("Evaluaciones", "instrumento", "TEXT"),
                                        ("Evaluaciones", "fecha", "TEXT"),
-                                       ("Evaluaciones", "saberes", "TEXT")]:
+                                       ("Evaluaciones", "saberes", "TEXT"),
+                                       # Unidades con porcentaje: cuánto vale cada una en la nota final
+                                       ("CuadernoGrupo", "con_ponderacion", "INTEGER DEFAULT 0"),
+                                       ("UnidadesGrupo", "peso", "REAL"),
+                                       ("Centros", "logo_innovacion", "INTEGER DEFAULT 0")]:
         cursor.execute(f"PRAGMA table_info({tabla})")
         if columna not in {fila[1] for fila in cursor.fetchall()}:
             cursor.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
+            if columna == "logo_innovacion":  # Antes salía en todas las sedes: se conserva en las del propio centro
+                cursor.execute("""UPDATE Centros SET logo_innovacion=1 WHERE nombre_centro LIKE '%innovaci%'
+                                  OR nombre_centro LIKE '%CI Nicaragua%' OR nombre_centro LIKE '%Chele%Moreno%'""")
 
     # --- SEMILLAS ---
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Admin', 'Acceso total')")
@@ -730,28 +737,31 @@ def obtener_rol_usuario(id_usuario):
     return rol[0] if rol else "Docente"
 
 # --- CRUD CENTROS ---
-def insertar_centro(nombre, universidad, id_usuario, genera_cuaderno=0):
-    """genera_cuaderno: 1 si los grupos de esta sede requieren el Cuaderno Docente de INATEC."""
+def insertar_centro(nombre, universidad, id_usuario, genera_cuaderno=0, logo_innovacion=0):
+    """
+    genera_cuaderno: 1 si los grupos de esta sede requieren el Cuaderno Docente de INATEC.
+    logo_innovacion: 1 si la hoja de asistencia lleva el logo del Centro Nacional de Innovación y Tecnología.
+    """
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cursor.execute('INSERT INTO Centros (nombre_centro, universidad_inst, usuario_crea, fecha_creacion, genera_cuaderno) VALUES (?, ?, ?, ?, ?)', (nombre, universidad, id_usuario, ahora, int(genera_cuaderno)))
+    cursor.execute('INSERT INTO Centros (nombre_centro, universidad_inst, usuario_crea, fecha_creacion, genera_cuaderno, logo_innovacion) VALUES (?, ?, ?, ?, ?, ?)', (nombre, universidad, id_usuario, ahora, int(genera_cuaderno), int(logo_innovacion)))
     conn.commit()
     conn.close()
 
-def actualizar_centro(id_centro, nombre, universidad, id_usuario, genera_cuaderno=0):
+def actualizar_centro(id_centro, nombre, universidad, id_usuario, genera_cuaderno=0, logo_innovacion=0):
     conn = obtener_conexion()
     cursor = conn.cursor()
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    cursor.execute('UPDATE Centros SET nombre_centro=?, universidad_inst=?, genera_cuaderno=?, usuario_modifica=?, fecha_modificacion=? WHERE id_centro=?', (nombre, universidad, int(genera_cuaderno), id_usuario, ahora, id_centro))
+    cursor.execute('UPDATE Centros SET nombre_centro=?, universidad_inst=?, genera_cuaderno=?, logo_innovacion=?, usuario_modifica=?, fecha_modificacion=? WHERE id_centro=?', (nombre, universidad, int(genera_cuaderno), int(logo_innovacion), id_usuario, ahora, id_centro))
     conn.commit()
     conn.close()
 
 def obtener_todos_centros():
-    """Columnas: id, nombre, universidad, estado, f_crea, u_crea, f_mod, u_mod, genera_cuaderno."""
+    """Columnas: id, nombre, universidad, estado, f_crea, u_crea, f_mod, u_mod, genera_cuaderno, logo_innovacion."""
     conn = obtener_conexion()
     cursor = conn.cursor()
-    cursor.execute('SELECT c.id_centro, c.nombre_centro, c.universidad_inst, c.estado, c.fecha_creacion, u1.username, c.fecha_modificacion, u2.username, c.genera_cuaderno FROM Centros c LEFT JOIN Usuarios u1 ON c.usuario_crea = u1.id_usuario LEFT JOIN Usuarios u2 ON c.usuario_modifica = u2.id_usuario')
+    cursor.execute('SELECT c.id_centro, c.nombre_centro, c.universidad_inst, c.estado, c.fecha_creacion, u1.username, c.fecha_modificacion, u2.username, c.genera_cuaderno, c.logo_innovacion FROM Centros c LEFT JOIN Usuarios u1 ON c.usuario_crea = u1.id_usuario LEFT JOIN Usuarios u2 ON c.usuario_modifica = u2.id_usuario')
     datos = cursor.fetchall()
     conn.close()
     return datos
@@ -1871,7 +1881,7 @@ CAMPOS_CUADERNO = [
     "horario", "dias_clase", "nota_minima", "fecha_informe", "concl_programacion", "concl_asistencia",
     "concl_rendimiento", "concl_incidencias", "propuestas_mejora", "val_material", "val_fungible",
     "val_ambientes", "val_condiciones", "val_asesoria", "val_estructura", "val_puntaje", "fecha_valoracion",
-    "con_asistencia", "con_proyecto",
+    "con_asistencia", "con_proyecto", "con_ponderacion",
 ]
 
 
@@ -1938,7 +1948,7 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
                      dias_clase=",".join(obtener_dias_clase(id_grupo)))
     if u:
         datos["docente"] = " ".join(p for p in u if p)
-    datos.update(nota_minima=60, con_asistencia=1, con_proyecto=0)
+    datos.update(nota_minima=60, con_asistencia=1, con_proyecto=0, con_ponderacion=0)
     if previo:
         for campo, valor in zip(["centro_tecnologico", "lugar_realizacion", "sector", "nivel_formacion",
                                  "docente", "nota_minima"], previo):
@@ -2009,11 +2019,11 @@ def copiar_grupo(id_origen, id_anio, id_turno, codigo, temporada, fecha_inicio, 
             conn.execute(f"INSERT INTO CuadernoGrupo ({', '.join(columnas)}) "
                          f"VALUES ({', '.join('?' * len(columnas))})",
                          [nuevo] + [datos[c] for c in CAMPOS_CUADERNO] + [id_usuario, ahora])
-            for id_unidad, numero, nombre, capacidad in conn.execute(
-                    "SELECT id_unidad, numero, nombre, capacidad FROM UnidadesGrupo WHERE id_grupo=?",
+            for id_unidad, *campos in conn.execute(
+                    "SELECT id_unidad, numero, nombre, capacidad, peso FROM UnidadesGrupo WHERE id_grupo=?",
                     (id_origen,)).fetchall():
-                unidad = conn.execute("INSERT INTO UnidadesGrupo (id_grupo, numero, nombre, capacidad) VALUES (?, ?, ?, ?)",
-                                      (nuevo, numero, nombre, capacidad)).lastrowid
+                unidad = conn.execute("INSERT INTO UnidadesGrupo (id_grupo, numero, nombre, capacidad, peso) "
+                                      "VALUES (?, ?, ?, ?, ?)", (nuevo, *campos)).lastrowid
                 for id_act, orden, actividad, horas in conn.execute(
                         "SELECT id_actividad, orden, actividad, horas FROM PlanActividades "
                         "WHERE id_unidad=? ORDER BY orden, id_actividad", (id_unidad,)).fetchall():
@@ -2065,6 +2075,24 @@ def guardar_unidad(id_grupo, numero, nombre, id_unidad=None):
         return True
     except sqlite3.IntegrityError:
         return False
+    finally:
+        conn.close()
+
+
+def obtener_pesos(id_grupo):
+    """{id_unidad: porcentaje de la nota final, o None}, en el orden de las unidades."""
+    conn = obtener_conexion()
+    pesos = dict(conn.execute("SELECT id_unidad, peso FROM UnidadesGrupo WHERE id_grupo=? ORDER BY numero", (id_grupo,)))
+    conn.close()
+    return pesos
+
+
+def guardar_pesos(pesos):
+    """pesos: {id_unidad: porcentaje}."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            conn.executemany("UPDATE UnidadesGrupo SET peso=? WHERE id_unidad=?", [(p, u) for u, p in pesos.items()])
     finally:
         conn.close()
 
@@ -2374,11 +2402,13 @@ def obtener_datos_cuaderno(id_grupo):
     datos["dias_clase"] = [d for d in (datos.get("dias_clase") or "").split(",") if d]
 
     conn = obtener_conexion()
-    g = conn.execute('''SELECT t.nombre_turno, g.id_centro, g.temporada FROM Grupos g JOIN Turnos t ON g.id_turno = t.id_turno
+    g = conn.execute('''SELECT t.nombre_turno, g.id_centro, g.temporada, c.logo_innovacion
+                        FROM Grupos g JOIN Turnos t ON g.id_turno = t.id_turno JOIN Centros c ON c.id_centro = g.id_centro
                         WHERE g.id_grupo=?''', (id_grupo,)).fetchone()
     datos["turno"] = g[0] if g else None
     datos["temporada"] = nombre_temporada(g[2]) if g else ""
     id_centro = g[1] if g else None
+    datos["logo_innovacion"] = g[3] if g else 0
 
     estudiantes = conn.execute('''
         SELECT e.id_estudiante, e.nombres, e.apellidos, e.dni, e.sexo, ec.num_carnet, ge.estado
@@ -2404,8 +2434,9 @@ def obtener_datos_cuaderno(id_grupo):
     conn.close()
 
     capacidades, instrumentos = obtener_proyecto(id_grupo)
-    unidades = {id_u: {"numero": num, "nombre": nombre, "capacidad": capacidades.get(id_u), "actividades": [],
-                       "evaluaciones": []}
+    pesos = obtener_pesos(id_grupo)
+    unidades = {id_u: {"numero": num, "nombre": nombre, "capacidad": capacidades.get(id_u), "peso": pesos.get(id_u),
+                       "actividades": [], "evaluaciones": []}
                 for id_u, num, nombre in obtener_unidades(id_grupo)}
     for _, id_u, _, actividad, horas, fecha, impartida, incid, estrat in obtener_plan(id_grupo):
         unidades[id_u]["actividades"].append({"actividad": actividad, "horas": horas, "fecha": _fecha(fecha),

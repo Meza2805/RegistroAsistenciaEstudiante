@@ -467,6 +467,71 @@ class TestInstrumentos(BaseCuaderno):
                     xml.dom.minidom.parseString(z.read(n))
 
 
+class TestPorcentajes(BaseCuaderno):
+    """Unidades con porcentaje y logo del centro: opcionales, y sin ellos nada cambia."""
+
+    def activar(self, p1, p2):
+        db.guardar_cuaderno(self.g, {"con_ponderacion": 1}, self.u)
+        u1, u2 = (u[0] for u in db.obtener_unidades(self.g))
+        db.guardar_pesos({u1: p1, u2: p2})
+
+    def generar(self):
+        ruta = os.path.join(self.dir, "pesos.xlsx")
+        generador.generar(db.obtener_datos_cuaderno(self.g), ruta)
+        return ruta
+
+    def test_apagado_de_fabrica(self):
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((d["con_ponderacion"], d["logo_innovacion"], d["unidades"][0]["peso"]), (0, 0, None))
+
+    def test_sin_porcentajes_completos_no_se_genera(self):
+        self.activar(40, None)
+        self.assertTrue(any("porcentajes" in t for t in generador.revisar(db.obtener_datos_cuaderno(self.g))[0]))
+        self.activar(40, 60)
+        self.assertEqual(generador.revisar(db.obtener_datos_cuaderno(self.g))[0], [])
+
+    def test_reprobar_una_unidad(self):
+        antes = db.obtener_datos_cuaderno(self.g)
+        self.assertTrue(generador.aprueba(antes, self.ests[0]))
+        self.activar(40, 60)
+        db.guardar_calificacion(self.ev1, self.ests[0], 20)   # 50 en la unidad I
+        db.guardar_calificacion(self.ev2, self.ests[0], 60)   # 100 en la unidad II
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((generador.nota_final(d, self.ests[0]), generador.aprueba(d, self.ests[0])), (80, False))
+
+    def test_avisa_si_una_unidad_no_llega_a_cien(self):
+        self.activar(40, 60)
+        db.guardar_evaluacion(db.obtener_unidades(self.g)[0][0], "Reto 1", 90, self.ev1)
+        textos = [p["texto"] for p in generador.pendientes(db.obtener_datos_cuaderno(self.g))]
+        self.assertIn("Las evaluaciones de la unidad I suman 90 puntos (se esperan 100).", textos)
+
+    def test_hojas_del_excel(self):
+        self.activar(40, 60)
+        lb = Libro(self.generar())
+        self.assertEqual((lb.texto("Calificaciones Detalle", "I2"), lb.texto("Calificaciones Detalle", "M2")),
+                         ("Nota Unidad I (vale 40 %)", "Estado"))
+        detalle, modulo = lb.hoja("Calificaciones Detalle").to_xml(), lb.hoja("Calif. por Módulo").to_xml()
+        self.assertIn("ROUND(SUM(H3:H3)/40*100,2)", detalle)
+        self.assertIn("ROUND(ROUND(N(I3)*40/100+N(K3)*60/100,4),0)", detalle)
+        self.assertIn("'Calificaciones Detalle'!I3*F$13", modulo)
+
+    def test_copiar_grupo_lleva_los_porcentajes(self):
+        self.activar(40, 60)
+        n = db.copiar_grupo(self.g, 1, 1, "OTRO", "", "2026-10-06", "2026-11-19", "Martes", {}, True, self.u)
+        self.assertEqual((list(db.obtener_pesos(n).values()), db.obtener_cuaderno(n)["con_ponderacion"]), ([40, 60], 1))
+
+    def test_el_logo_del_centro_solo_donde_se_activa(self):
+        def logos():
+            with zipfile.ZipFile(self.generar()) as z:
+                return sum("media/" in n for n in z.namelist()), \
+                    z.read(Libro(self.generar())._dibujo("Asistencia")).decode().count("r:embed")
+        self.assertEqual(logos(), (5, 2))
+        self.assertEqual(Libro(self.generar()).texto("Asistencia", "A2"), "INATEC - CI NICARAGUA")
+        db.actualizar_centro(1, "CI Nicaragua", "INATEC", self.u, 1, 1)
+        self.assertEqual(logos(), (6, 3))
+        self.assertIn("FRANCISCO EL CHELE MORENO", Libro(self.generar()).texto("Asistencia", "A2"))
+
+
 class TestExcelGenerado(BaseCuaderno):
     def setUp(self):
         super().setUp()

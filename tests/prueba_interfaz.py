@@ -435,6 +435,33 @@ v.cerrar()
 ct.quitar_criterios(ev)
 check("vuelve a la nota a mano", not ct.instrumentos)
 db.guardar_calificacion(ev, e1, 90)
+
+print("6c. Unidades con porcentaje")
+_ids = [u[0] for u in db.obtener_unidades(g)]
+check("sin activarlo no hay porcentajes", ct.pesos is None)
+db.guardar_cuaderno(g, {"con_ponderacion": 1}, uid)
+ct.cargar()
+check("al activarlo avisa que faltan", ct.pesos is not None and not any(ct.pesos.values()))
+_visto = {}
+
+
+def _pedir_pesos(parent, titulo, campos, validar=None, texto=""):
+    _visto.update(campos=campos, mal=validar({str(i): 10 for i in _ids}), vacio=validar({str(i): None for i in _ids}))
+    d = {str(i): 0 for i in _ids}
+    d = {k: 100 / len(d) for k in d}
+    _visto["bien"] = validar(d)
+    return d
+
+
+_pedir, cv.pedir = cv.pedir, _pedir_pesos
+ct.cambiar_pesos()
+cv.pedir = _pedir
+check("pide un porcentaje por unidad y que sumen 100", len(_visto["campos"]) == len(_ids) and _visto["mal"] and
+      _visto["vacio"] and _visto["bien"] is None, _visto)
+check("guarda los porcentajes", abs(sum(db.obtener_pesos(g).values()) - 100) < .01 and "bajas" in ct.r["filas"][e1])
+db.guardar_cuaderno(g, {"con_ponderacion": 0}, uid)
+db.guardar_pesos({i: None for i in _ids})
+ct.cargar()
 cu = vista_grupos(3).tab_cuaderno
 cu.refrescar(seleccionar=g)
 check("sin activarlo no aparece el proyecto de evaluación", "proyecto" not in cu.pasos() and

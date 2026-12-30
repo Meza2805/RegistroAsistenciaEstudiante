@@ -11,7 +11,7 @@ from datetime import date
 from tkinter import ttk, messagebox
 
 import database
-from cuaderno import fechas, generador, minimos, proyecto
+from cuaderno import fechas, generador, minimos, notas, proyecto
 from views import tema, ui
 from views.indicadores import indicador
 from views.permisos import tiene_permiso, verificar_permiso
@@ -110,6 +110,33 @@ class _BaseGrupoTab(tk.Frame):
             database.eliminar_unidad(id_unidad)
             self.cargar_unidades()
 
+    def editar_pesos(self):
+        """Porcentaje de cada unidad en la nota final. True si se guardó."""
+        id_g = self.id_grupo()
+        unidades = database.obtener_unidades(id_g)
+        if not unidades or not self._puede_editar():
+            return False
+        pesos = database.obtener_pesos(id_g)
+        if not any(pesos.values()):  # Si el curso ya suma 100, sus puntos son el porcentaje y la nota final no cambia
+            puntos = {u: 0 for u, *_ in unidades}
+            for _, id_u, _, _, p in database.obtener_evaluaciones(id_g):
+                puntos[id_u] += p
+            if abs(sum(puntos.values()) - 100) < 0.01 and all(puntos.values()):
+                pesos = puntos
+
+        def validar(d):
+            if any(v is None or v <= 0 for v in d.values()):
+                return "Escriba el porcentaje de cada unidad."
+            suma = sum(d.values())
+            return None if abs(suma - 100) < 0.01 else f"Suman {suma:g} %. Deben sumar 100 %."
+        d = pedir(self, "Porcentajes de las unidades", [
+            (str(i), f"{generador.romano(n)}. {nombre} (%)", "numero", pesos.get(i), None) for i, n, nombre in unidades],
+            validar, "Cuánto vale cada unidad en la nota final. Use los de la guía didáctica.")
+        if not d:
+            return False
+        database.guardar_pesos({int(k): v for k, v in d.items()})
+        return True
+
     @staticmethod
     def _validar_unidad(d):
         if d["numero"] is None or d["numero"] < 1 or not float(d["numero"]).is_integer():
@@ -155,6 +182,8 @@ class CuadernoTab(_BaseGrupoTab):
          "Quítela si en su centro la asistencia se entrega en un documento aparte."),
         ("con_proyecto", "Incluir el proyecto de evaluación por unidad",
          "Agrega un paso para indicar qué evalúa cada unidad, con qué instrumento y cuándo."),
+        ("con_ponderacion", "Calificar cada unidad sobre 100, con un porcentaje",
+         "La nota final sale de los porcentajes y se redondea. Quien reprueba una unidad no aprueba el curso."),
     ]
     CONCLUSIONES = [
         ("concl_programacion", "1. Cumplimiento de la programación"),
@@ -474,7 +503,7 @@ class CuadernoTab(_BaseGrupoTab):
         self._build_opciones(form)
 
     def _build_opciones(self, form):
-        ui.etiqueta(form, "Qué lleva el Excel de este grupo", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(18, 0))
+        ui.etiqueta(form, "Opciones de este grupo", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(18, 0))
         ui.ayuda(form, "Opcional. Solo cambia este grupo.").pack(fill="x", pady=(0, 6))
         self._vars_opciones, self._notas_opciones = {}, {}
         for clave, texto, ayuda in self.OPCIONES:
@@ -554,6 +583,9 @@ class CuadernoTab(_BaseGrupoTab):
         datos.update({k: int(v.get()) for k, v in self._vars_opciones.items()})
         database.guardar_cuaderno(id_g, datos, self.usuario_id)
         self._guardado("datos")
+        if datos["con_ponderacion"] and not notas.pesos_completos(database.obtener_pesos(id_g).values()) \
+                and self.editar_pesos():
+            self._guardado("datos")
         return True
 
     def _guardado(self, parte):

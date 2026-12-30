@@ -27,6 +27,7 @@ class CalificacionesTab(_BaseGrupoTab):
         super().__init__(parent, usuario_id)
         self._edita = tiene_permiso(usuario_id, "grupos", "editar")
         self.unidades, self.evaluaciones, self.estudiantes, self.notas, self.instrumentos = [], [], [], {}, {}
+        self.pesos = None
         self._x = []             # [(id_unidad, id_evaluacion o None, x, ancho)]
         self._editor = self._celda = None
         self._f = tkfont.Font(root=self, font=(tema.FUENTE, 10))
@@ -113,6 +114,8 @@ class CalificacionesTab(_BaseGrupoTab):
         self.nota_minima = (cuaderno or {}).get("nota_minima")
         if self.nota_minima is None:
             self.nota_minima = 60
+        # {id_unidad: porcentaje}, o None si las evaluaciones del curso suman 100 puntos
+        self.pesos = database.obtener_pesos(id_g) if (cuaderno or {}).get("con_ponderacion") else None
         self._decir()
         self.lbl_rojo.config(text=f"En rojo: menos del {self.nota_minima:g} %" if self.notas else "")
         self._analizar()
@@ -120,8 +123,10 @@ class CalificacionesTab(_BaseGrupoTab):
         self._pintar()
 
     def _analizar(self):
-        self.r = notas.analizar([(e[0], e[4]) for e in self.evaluaciones], [(i, a) for i, _, a in self.estudiantes],
-                                self.notas, self.nota_minima)
+        datos = ([(e[0], e[4]) for e in self.evaluaciones], [(i, a) for i, _, a in self.estudiantes],
+                 self.notas, self.nota_minima)
+        self.r = notas.analizar(*datos) if self.pesos is None else notas.analizar_con_pesos(*datos, {
+            u: (p, [e[0] for e in self.evaluaciones if e[1] == u]) for u, p in self.pesos.items()})
         self._pintar_resumen()
 
     def _mostrar_vacio(self, id_g):
@@ -132,7 +137,8 @@ class CalificacionesTab(_BaseGrupoTab):
             titulo, texto = "No hay grupos activos", "Cree uno en la pestaña Grupos."
         elif not self.unidades:
             titulo, texto = "Este grupo todavía no tiene evaluaciones", \
-                "Las evaluaciones se agrupan por unidad y en total deben sumar 100 puntos."
+                "Las evaluaciones se agrupan por unidad y en total deben sumar 100 puntos." if self.pesos is None else \
+                "Las evaluaciones de cada unidad deben sumar 100 puntos."
         elif not self.estudiantes:
             titulo, texto = "Este grupo no tiene estudiantes", "Inscríbalos en la pestaña Inscripciones."
         else:
@@ -162,6 +168,11 @@ class CalificacionesTab(_BaseGrupoTab):
                   tema.EXITO if ok else tema.AVISO),
                  ("Ya evaluado", f"{r['aplicados']:g} puntos", f"{r['n_aplicadas']} de {n} "
                   + ("evaluación" if n == 1 else "evaluaciones"), tema.TINTA)]
+        if self.pesos is not None:
+            listos = notas.pesos_completos(self.pesos.values())
+            datos = [("Porcentajes", "Completos" if listos else "Faltan",
+                      "Ir a los porcentajes  →" if self._edita else "de las unidades", tema.EXITO if listos else tema.AVISO),
+                     ("Ya evaluado", f"{round(r['aplicados'], 1):g} %", datos[1][2], tema.TINTA)]
         if r["evaluados"]:
             datos += [("Promedio del grupo", f"{r['promedio'] * 100:.0f} %", "de lo ya calificado", tema.TINTA),
                       ("Aprueban" if r["completo"] and not pend else "Van aprobando", f"{r['aprueban']} de {r['evaluados']}",
@@ -182,7 +193,8 @@ class CalificacionesTab(_BaseGrupoTab):
             if ir:
                 for w in partes:
                     w.config(cursor="hand2")
-                    w.bind("<Button-1>", lambda e: self.ir_a_pendiente())
+                    w.bind("<Button-1>", lambda e, f=self.cambiar_pesos if titulo == "Porcentajes" else
+                           self.ir_a_pendiente: f())
         for i in range(len(datos), 5):
             self.resumen.columnconfigure(i, weight=0, uniform="")
 
@@ -245,16 +257,17 @@ class CalificacionesTab(_BaseGrupoTab):
         b, h = self.alto_banda, self.alto_banda + self.alto_ev
         nom.create_text(46, h - 12, text="Estudiante", anchor="sw", font=self._fb, fill=tema.GRIS, tags="d")
         tot.create_text(16, h - 12, text="Total", anchor="sw", font=self._fb, fill=tema.GRIS, tags="d")
-        tot.create_text(self.ancho_total - 12, h - 12, text=f"de {self.r['aplicados']:g}" if self.r["aplicados"] else "",
+        tot.create_text(self.ancho_total - 12, h - 12, text=f"de {round(self.r['aplicados'], 1):g}" if self.r["aplicados"] else "",
                         anchor="se", font=self._fp, fill=tema.GRIS, tags="d")
         for id_u, num, nombre in self.unidades:
             mias = [c for c in self._x if c[0] == id_u]
             x0, x1 = mias[0][2], mias[-1][2] + mias[-1][3]
             puntos = sum(e[4] for e in self.evaluaciones if e[1] == id_u)
             ev.create_rectangle(x0 + 1, 0, x1 - 1, b, fill=BANDA, width=0, tags="d")
-            derecha = f"{puntos:g} pts" + ("  ▾" if self._edita else "")
+            derecha = f"{puntos:g} pts" + (f" · vale {self.pesos[id_u]:g} %" if self.pesos and self.pesos[id_u] else "") + ("  ▾" if self._edita else "")
             if x1 - x0 < tema.px(200):
-                derecha = "▾" if self._edita else ""
+                derecha = " ".join(([f"{self.pesos[id_u]:g} %"] if self.pesos and self.pesos[id_u] else [])
+                                   + (["▾"] if self._edita else []))
             ev.create_text(x1 - 10, b / 2, text=derecha, anchor="e", font=self._fp, fill=tema.GRIS, tags="d")
             ev.create_text(x0 + 11, b / 2, anchor="w", font=self._fb, fill=tema.TINTA, tags="d", text=self._corto(
                 f"{generador.romano(num)}. {nombre}", x1 - x0 - 30 - self._fp.measure(derecha), self._fb))
@@ -317,15 +330,18 @@ class CalificacionesTab(_BaseGrupoTab):
             return "", tema.GRIS
         if f["faltan"]:
             return "Falta 1 nota" if f["faltan"] == 1 else f"Faltan {f['faltan']}", tema.AVISO
+        # Con porcentajes, una unidad reprobada impide aprobar: se dice cuál
+        bajas = ", ".join(generador.romano(n) for i, n, _ in self.unidades if i in f.get("bajas", ()))
+        por = f" ({bajas})" if bajas else ""
         if self.r["completo"]:
-            return ("Aprueba", tema.EXITO) if f["aprueba"] else ("No aprueba", tema.PELIGRO)
-        return ("Va bien", tema.EXITO) if f["aprueba"] else ("En riesgo", tema.PELIGRO)
+            return ("Aprueba", tema.EXITO) if f["aprueba"] else ("No aprueba" + por, tema.PELIGRO)
+        return ("Va bien", tema.EXITO) if f["aprueba"] else ("En riesgo" + por, tema.PELIGRO)
 
     def _pintar_total(self, c, id_est, y, tinta):
         f, (texto, color) = self.r["filas"][id_est], self._estado(id_est)
         m = y + self.alto / 2
         if f["obtenido"] is not None:
-            c.create_text(tema.px(54), m, text=f"{f['obtenido']:g}", anchor="e", font=self._fb, fill=tinta, tags="d")
+            c.create_text(tema.px(54), m, text=f"{round(f['obtenido'], 2):g}", anchor="e", font=self._fb, fill=tinta, tags="d")
         c.create_text(self.ancho_total - 12, m, text=texto, anchor="e", font=self._fp, fill=color, tags="d")
 
     def _pintar_pie(self):
@@ -557,6 +573,8 @@ class CalificacionesTab(_BaseGrupoTab):
         if e.y < self.alto_banda:
             menu.add_command(label="Agregar evaluación", command=lambda: self.nueva_evaluacion(id_u))
             menu.add_command(label="Editar unidad", command=lambda: self.editar_unidad(id_u))
+            if self.pesos is not None:
+                menu.add_command(label="Porcentajes de las unidades", command=self.cambiar_pesos)
             menu.add_separator()
             menu.add_command(label="Eliminar unidad", foreground=tema.PELIGRO, command=lambda: self.eliminar_unidad(id_u))
         elif id_ev is None:
@@ -574,6 +592,10 @@ class CalificacionesTab(_BaseGrupoTab):
                              command=lambda: self.eliminar_evaluacion(id_ev))
         menu.tk_popup(e.x_root, e.y_root)
 
+    def cambiar_pesos(self):
+        if self.guardar_celda() and self.editar_pesos():
+            self.cargar()
+
     def _pedir_evaluacion(self, titulo, id_u, nombre="", puntos=None, id_ev=None):
         mapa = {f"{generador.romano(num)}. {nom}": i for i, num, nom in self.unidades}
         mayor = max((n for (ev, _), n in self.notas.items() if ev == id_ev), default=0)
@@ -588,7 +610,8 @@ class CalificacionesTab(_BaseGrupoTab):
             return None
         d = pedir(self, titulo, [("unidad", "Unidad *", "combo", next(k for k, v in mapa.items() if v == id_u), list(mapa)),
                                  ("nombre", "Nombre *", "texto", nombre, "Ej. Reto 1: Sistema de Registro"),
-                                 ("puntos", "Puntos *", "numero", puntos, "Todas las evaluaciones del curso suman 100.")],
+                                 ("puntos", "Puntos *", "numero", puntos, "Todas las evaluaciones del curso suman 100." if self.pesos is None else
+                                  "Las evaluaciones de la unidad suman 100.")],
                   validar=validar)
         return (mapa[d["unidad"]], d["nombre"], d["puntos"]) if d else None
 
@@ -599,8 +622,9 @@ class CalificacionesTab(_BaseGrupoTab):
             self.nueva_unidad()
             if not self.unidades:
                 return
-        libres = 100 - self.r["total"]
-        d = self._pedir_evaluacion("Nueva evaluación", id_unidad or self.unidades[-1][0], puntos=libres if libres > 0 else None)
+        id_unidad = id_unidad or self.unidades[-1][0]
+        libres = 100 - sum(e[4] for e in self.evaluaciones if self.pesos is None or e[1] == id_unidad)
+        d = self._pedir_evaluacion("Nueva evaluación", id_unidad, puntos=libres if libres > 0 else None)
         if d:
             database.guardar_evaluacion(*d)
             self.cargar()

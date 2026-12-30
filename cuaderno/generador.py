@@ -15,7 +15,9 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
     estudiantes: [{"id", "nombre", "cedula", "carnet", "sexo" ('F'|'M'|None), "activo"}]
     sesiones:    [{"fecha": date, "estados": {id_estudiante: 'P'|'A'|'T'|'E'|'J'}}]
     con_asistencia, con_proyecto                                   -> 1 | 0: qué hojas opcionales lleva
-    unidades:    [{"numero", "nombre", "capacidad",
+    con_ponderacion                                                -> 1 | 0: cada unidad vale un porcentaje (ver notas.py)
+    logo_innovacion                                                -> 1 | 0: logo de ese centro en la asistencia
+    unidades:    [{"numero", "nombre", "capacidad", "peso" (% o None),
                    "actividades":  [{"actividad", "horas", "fecha", "impartida", "incidencias", "estrategia"}],
                    "evaluaciones": [{"id", "nombre", "puntos", "instrumento", "fecha", "saberes",
                                      "criterios": [{"id", "texto"}], "marcas": {(id_criterio, id_estudiante): valor}}]}]
@@ -25,7 +27,7 @@ import os
 import re
 from datetime import date
 
-from cuaderno import estilo, proyecto
+from cuaderno import estilo, notas, proyecto
 from cuaderno.fechas import DIAS
 from cuaderno.xlsx import Libro, col_a_num, num_a_col
 
@@ -55,7 +57,36 @@ def con_asistencia(datos):
     return datos.get("con_asistencia") != 0
 
 
+def bases_unidades(datos):
+    """{número de unidad: puntos sobre los que se califica}. Solo unidades con evaluaciones."""
+    return notas.bases({u["numero"]: sum(ev["puntos"] for ev in u["evaluaciones"])
+                        for u in datos["unidades"] if u["evaluaciones"]})
+
+
+def notas_por_unidad(datos, id_est):
+    """[(unidad, nota de 0 a 100)]: sin notas cuenta como 0, igual que en la nota final."""
+    base = bases_unidades(datos)
+    return [(u, notas.nota_unidad(sum(datos["notas"].get((ev["id"], id_est)) or 0 for ev in u["evaluaciones"]),
+                                  base[u["numero"]])) for u in datos["unidades"] if u["evaluaciones"]]
+
+
+def aprueba(datos, id_est):
+    minima = datos.get("nota_minima") or 0
+    return nota_final(datos, id_est) >= minima and not (
+        datos.get("con_ponderacion") and any(n < minima for _, n in notas_por_unidad(datos, id_est)))
+
+
+def analizar_notas(datos):
+    """El resultado de notas.analizar_con_pesos para un grupo con porcentajes."""
+    return notas.analizar_con_pesos(
+        [(ev["id"], ev["puntos"]) for u in datos["unidades"] for ev in u["evaluaciones"]],
+        [(e["id"], e["activo"]) for e in datos["estudiantes"]], datos["notas"], datos.get("nota_minima") or 0,
+        {u["numero"]: (u.get("peso"), [ev["id"] for ev in u["evaluaciones"]]) for u in datos["unidades"]})
+
+
 def nota_final(datos, id_est):
+    if datos.get("con_ponderacion"):
+        return notas.redondear(sum(n * (u.get("peso") or 0) / 100 for u, n in notas_por_unidad(datos, id_est)))
     return sum(datos["notas"].get((ev["id"], id_est)) or 0
                for u in datos["unidades"] for ev in u["evaluaciones"])
 
@@ -70,7 +101,7 @@ def resumen(datos):
 
     ids_eval = [ev["id"] for u in datos["unidades"] for ev in u["evaluaciones"]]
     evaluados = [e for e in ests if any((i, e["id"]) in datos["notas"] for i in ids_eval)]
-    aprobados = [e for e in evaluados if nota_final(datos, e["id"]) >= (datos.get("nota_minima") or 0)]
+    aprobados = [e for e in evaluados if aprueba(datos, e["id"])]
     finales = [e for e in ests if e["activo"]]
 
     # INATEC: esperada = estudiantes del grupo × días de clase. Los retirados siguen contando.
@@ -178,7 +209,16 @@ def pendientes(datos, hoy=None):
         anotar("asistencia", f"{n(k, 'marca', 'marcas')} sin registrar de estudiantes activos; "
                + ("se cuenta como ausencia." if k == 1 else "se cuentan como ausencia."))
 
-    if con_eval and abs(r["puntos_totales"] - 100) > 0.01:
+    if datos.get("con_ponderacion"):
+        if datos["unidades"] and not notas.pesos_completos(u.get("peso") for u in datos["unidades"]):
+            anotar("calificaciones", "Los porcentajes de las unidades no están completos: deben sumar 100.", True)
+        base = bases_unidades(datos)
+        for u in datos["unidades"]:
+            suma = sum(ev["puntos"] for ev in u["evaluaciones"])
+            if suma > 100.01 or suma < base.get(u["numero"], 100) - 0.01:
+                anotar("calificaciones", f"Las evaluaciones de la unidad {romano(u['numero'])} suman {suma:g} puntos "
+                       "(se esperan 100).")
+    elif con_eval and abs(r["puntos_totales"] - 100) > 0.01:
         anotar("calificaciones", f"Las evaluaciones suman {r['puntos_totales']:g} puntos (se esperan 100).")
     sin_nota = sum(1 for u in datos["unidades"] for ev in u["evaluaciones"]
                    for e in datos["estudiantes"] if e["activo"] and (ev["id"], e["id"]) not in datos["notas"])
@@ -270,6 +310,8 @@ def _asistencia(lb, d):
     h = lb.hoja("Asistencia")
     for celda, campo in [("C5", "sector"), ("Y5", "aula"), ("Y6", "horario"), ("Y7", "turno"), ("C8", "docente")]:
         h.set(celda, d.get(campo))
+    if not d.get("logo_innovacion"):  # La plantilla trae el nombre de un centro en particular
+        h.set("A2", (d.get("centro_tecnologico") or "").upper())
 
     textos = {c: lb.texto("Asistencia", c) for c in ("A10", "B10", "E10", "J10", "L10", "A25", "L25", "L26",
                                                       "L27", "L30")}
@@ -407,6 +449,12 @@ def _suma_o_vacio(rango):
     return f'IF(COUNT({rango})=0,"",SUM({rango}))'
 
 
+def _ponderada(celdas, pesos):
+    """Nota final redondeada: cada unidad por su porcentaje. N() cuenta como 0 la unidad sin notas."""
+    suma = "+".join(f"N({c})*{p:g}/100" for c, p in zip(celdas, pesos))
+    return f'IF(COUNT({",".join(celdas)})=0,"",ROUND(ROUND({suma},4),0))'
+
+
 def _calificaciones_detalle(lb, d, de_instrumento):
     """
     Hoja completa regenerada: una columna por evaluación, total por unidad y nota final.
@@ -427,6 +475,7 @@ def _calificaciones_detalle(lb, d, de_instrumento):
     h.combinar("B2:G2")
 
     unidades = [u for u in d["unidades"] if u["evaluaciones"]]
+    pondera, base = d.get("con_ponderacion"), bases_unidades(d)
     col = 8
     columnas = []  # (unidad, [cols de evaluaciones], col_total)
     for k, u in enumerate(unidades):
@@ -439,12 +488,16 @@ def _calificaciones_detalle(lb, d, de_instrumento):
         for ev, c in zip(u["evaluaciones"], cols):
             h.set(f"{num_a_col(c)}2", f"{ev['nombre']} ({ev['puntos']:g} Puntos)", estilo=e2[8])
         puntos = sum(ev["puntos"] for ev in u["evaluaciones"])
-        h.set(f"{num_a_col(total)}2", f"Total Unidad {romano(u['numero'])} ({puntos:g} pts)", estilo=e2[11])
+        h.set(f"{num_a_col(total)}2", f"Nota Unidad {romano(u['numero'])} (vale {u['peso']:g} %)" if pondera else
+              f"Total Unidad {romano(u['numero'])} ({puntos:g} pts)", estilo=e2[11])
         columnas.append((u, cols, total))
         col = total + 1
     col_final = col
     h.set(f"{num_a_col(col_final)}1", None, estilo=e1.get(22))
     h.set(f"{num_a_col(col_final)}2", "Nota Final", estilo=e2.get(22))
+    minima = f"{d.get('nota_minima') or 0:g}"
+    if pondera:
+        h.set(f"{num_a_col(col_final + 1)}2", "Estado", estilo=e2.get(22))
 
     filas = {}
     for i, e in enumerate(d["estudiantes"]):
@@ -462,17 +515,26 @@ def _calificaciones_detalle(lb, d, de_instrumento):
                 h.set(f"{num_a_col(c)}{f}", None if celda else d["notas"].get((ev["id"], e["id"])), estilo=est_eval,
                       formula=celda)
             ct = num_a_col(total)
-            h.set(f"{ct}{f}", None, estilo=est[11],
-                  formula=_suma_o_vacio(f"{num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f}"))
+            rango = f"{num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f}"
+            h.set(f"{ct}{f}", None, estilo=est[11], formula=_suma_o_vacio(rango) if not pondera else
+                  f'IF(COUNT({rango})=0,"",ROUND(SUM({rango})/{base[u["numero"]]:g}*100,2))')
             totales.append(f"{ct}{f}")
         h.set(f"{num_a_col(col_final)}{f}", None, estilo=est[22],
-              formula=_suma_o_vacio(",".join(totales)) if totales else '""')
+              formula=(_ponderada(totales, [u["peso"] for u, *_ in columnas]) if pondera else
+                       _suma_o_vacio(",".join(totales))) if totales else '""')
+        if pondera:
+            final = f"{num_a_col(col_final)}{f}"
+            aprobadas = ",".join(f"N({t})>={minima}" for t in totales)
+            h.set(f"{num_a_col(col_final + 1)}{f}", None if e["activo"] else "Retirado", estilo=est[22],
+                  formula=None if not e["activo"] else (
+                f'IF({final}="","",IF(AND({final}>={minima},{aprobadas}),"Aprobado","Reprobado"))') if totales else '""')
         filas[e["id"]] = f
 
-    if col_final > 22:
-        h.reemplazar('<col min="8" max="22"', f'<col min="8" max="{col_final}"', en="cabeza")
+    ultima = col_final + bool(pondera)
+    if ultima > 22:
+        h.reemplazar('<col min="8" max="22"', f'<col min="8" max="{ultima}"', en="cabeza")
     return {"filas": filas, "totales": {u["numero"]: num_a_col(t) for u, _, t in columnas},
-            "col_final": col_final}
+            "col_final": col_final, "columnas_unidad": [num_a_col(t) for _, _, t in columnas]}
 
 
 def _calif_por_modulo(lb, d, detalle, r):
@@ -480,12 +542,13 @@ def _calif_por_modulo(lb, d, detalle, r):
     hoja_det = "'Calificaciones Detalle'"
     unidades = [u for u in d["unidades"] if u["evaluaciones"]]
 
+    pondera = d.get("con_ponderacion")
     h.limpiar_rango("F11:K11")
     h.limpiar_rango("F13:K13")
     for k, u in enumerate(unidades):
         c = num_a_col(6 + k)
         h.set(f"{c}11", romano(u["numero"]))
-        h.set(f"{c}13", sum(ev["puntos"] for ev in u["evaluaciones"]) / 100)
+        h.set(f"{c}13", (u["peso"] if pondera else sum(ev["puntos"] for ev in u["evaluaciones"])) / 100)
 
     est15, at15 = h.estilos_fila(15), h.attrs_fila(15)
     plantilla_est = {f: (h.estilos_fila(f), h.attrs_fila(f)) for f in range(29, 39)}
@@ -502,9 +565,10 @@ def _calif_por_modulo(lb, d, detalle, r):
         h.combinar(f"B{f}:E{f}")
         fila_det = detalle["filas"][e["id"]]
         for k, u in enumerate(unidades):
-            h.set(f"{num_a_col(6 + k)}{f}", None,
-                  formula=f"{hoja_det}!{detalle['totales'][u['numero']]}{fila_det}")
-        h.set(f"L{f}", None, formula=_suma_o_vacio(f"F{f}:K{f}"))
+            c, nota = num_a_col(6 + k), f"{hoja_det}!{detalle['totales'][u['numero']]}{fila_det}"
+            h.set(f"{c}{f}", None, formula=f'IF({nota}="","",{nota}*{c}$13)' if pondera else nota)
+        h.set(f"L{f}", None, formula=f'IF(COUNT(F{f}:K{f})=0,"",ROUND(ROUND(SUM(F{f}:K{f}),4),0))' if pondera else
+              _suma_o_vacio(f"F{f}:K{f}"))
     ultima = 14 + len(d["estudiantes"])
 
     def copiar(f_plantilla, f):

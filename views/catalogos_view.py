@@ -319,7 +319,8 @@ class CentrosView(CatalogoDeGrupos):
     def campos(self, f):
         return [("nombre", "Sede *", "texto", f and f[1], "Ej. CI Nicaragua"),
                 ("inst", "Institución *", "texto", f and f[2], "Ej. INATEC"),
-                ("cuaderno", "Genera Cuaderno Docente (INATEC)", "casilla", f and f[8], None)]
+                ("cuaderno", "Genera Cuaderno Docente (INATEC)", "casilla", f and f[8], None),
+                ("logo", "Asistencia con el logo del Centro Nacional de Innovación", "casilla", f and f[9], None)]
 
     def validar(self, d, id_reg):
         if not d["nombre"] or not d["inst"]:
@@ -329,9 +330,9 @@ class CentrosView(CatalogoDeGrupos):
 
     def guardar(self, d, id_reg):
         if id_reg:
-            database.actualizar_centro(id_reg, d["nombre"], d["inst"], self.usuario_id, d["cuaderno"])
+            database.actualizar_centro(id_reg, d["nombre"], d["inst"], self.usuario_id, d["cuaderno"], d["logo"])
         else:
-            database.insertar_centro(d["nombre"], d["inst"], self.usuario_id, d["cuaderno"])
+            database.insertar_centro(d["nombre"], d["inst"], self.usuario_id, d["cuaderno"], d["logo"])
 
     def poner_estado(self, id_reg, activo):
         (database.activar_centro if activo else database.desactivar_centro)(id_reg, self.usuario_id)

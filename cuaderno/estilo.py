@@ -56,6 +56,8 @@ def preparar(lb, sesiones):
 def terminar(lb, d, info):
     _portada(lb)
     _plan(lb, d, info["plan"])
+    if not d.get("logo_innovacion"):  # La plantilla trae el logo de un centro en particular
+        lb.quitar_imagen("Asistencia", "rId3")
     if info["asistencia"]:
         _asistencia(lb, d, info["asistencia"])
     _detalle(lb, d, info["detalle"])
@@ -108,7 +110,8 @@ def _asistencia(lb, d, a):
     h.limpiar("G9")  # «al» en una columna oculta, repetido con la «a» de al lado
     mover = 0 if ancho == 11 else 2
     lb.anclar_imagenes("Asistencia", {"rId1": (0, 0, 4, 3, 211, 56, None),
-                                      "rId2": (ultima - 6 - mover * 2, 0, 4, 4, 100, 53, None),
+                                      "rId2": (ultima - 6 - mover * 2, 0, 4, 4, 100, 53, None) if d.get("logo_innovacion") else
+                                      (ultima - 2 - mover, 0, 4, 4, 100, 53, None),
                                       "rId3": (ultima - 4 - mover, 0, 4, 8, 181, 45, None)})
     h.vista(85, congelar=f"{num_a_col(c0)}11")
     h.pagina("landscape", pie=PAGINA, margenes=(0.25, 0.4))
@@ -119,13 +122,15 @@ def _detalle(lb, d, a):
     h = lb.hoja("Calificaciones Detalle")
     evaluaciones = [ev for u in d["unidades"] for ev in u["evaluaciones"]]
     ancho = 14 if len(evaluaciones) <= 8 else 11
-    h.anchos({1: 6, 2: 16, 3: 14, 4: 14, **{c: ancho for c in range(8, a["col_final"] + 1)}})
+    h.anchos({1: 6, 2: 16, 3: 14, 4: 14, **{c: ancho for c in range(8, a["col_final"] + 1 + bool(d.get("con_ponderacion")))}})
     h.alto(1, 20)
     h.alto(2, max([44] + [alto_texto(f"{ev['nombre']} ({ev['puntos']:g} Puntos)", ancho, 9) for ev in evaluaciones]))
     for i, e in enumerate(d["estudiantes"]):
         h.alto(3 + i, alto_texto(e["nombre"], 44, 10, 20))
     final = num_a_col(a["col_final"])
-    _color_nota(h, f"{final}3:{final}{2 + len(d['estudiantes'])}", f"{final}3", d)
+    minima = d.get("nota_minima") or 0
+    _color_nota(h, f"{final}3:{final}{2 + len(d['estudiantes'])}", f"{final}3", d,
+                [f"N(${c}3)>={minima:g}" for c in a["columnas_unidad"]])
     h.vista(110, congelar="H3")
     h.pagina("landscape", pie=PAGINA)
     lb.nombre_definido("_xlnm.Print_Titles", "Calificaciones Detalle", "'Calificaciones Detalle'!$1:$2")
@@ -139,7 +144,10 @@ def _modulo(lb, d, m):
     for i, e in enumerate(d["estudiantes"]):
         h.alto(15 + i, alto_texto(e["nombre"], 45, 9, 19.5))
     lb.anclar_imagenes("Calif. por Módulo", {"rId1": (0, 0, 38, 4, 92, 52, RECORTE)})
-    _color_nota(h, f"L15:L{14 + len(d['estudiantes'])}", "L15", d)
+    # Aquí cada unidad trae ya su aporte: aprueba si llega a la parte que le toca de la nota mínima
+    unidades = sum(1 for u in d["unidades"] if u["evaluaciones"])
+    _color_nota(h, f"L15:L{14 + len(d['estudiantes'])}", "L15", d,
+                [f"N(${c}15)+0.00001>={d.get('nota_minima') or 0:g}*${c}$13" for c in map(num_a_col, range(6, 6 + unidades))])
     h.vista(100)
     h.pagina("portrait", pie=PIE_OFICIAL + PAGINA)
 
@@ -184,8 +192,16 @@ def _valoracion(lb, d):
     h.pagina("portrait", alto=1, pie=PAGINA)
 
 
-def _color_nota(h, rango, celda, d):
-    """Verde si aprueba (nota igual o mayor que la mínima), rojo si no; sin color mientras no haya nota."""
+def _color_nota(h, rango, celda, d, por_unidad):
+    """
+    Verde si aprueba (nota igual o mayor que la mínima), rojo si no; sin color mientras no haya nota.
+    por_unidad: condiciones que además cumple quien aprueba todas las unidades; cuentan si llevan porcentaje.
+    """
     minima = f"{d.get('nota_minima') or 0:g}"
+    if d.get("con_ponderacion"):
+        todas = ",".join(por_unidad)
+        h.formato_condicional(rango, [(f"AND(ISNUMBER({celda}),{celda}>={minima},{todas})", 3),
+                                      (f"AND(ISNUMBER({celda}),NOT(AND({celda}>={minima},{todas})))", 4)])
+        return
     h.formato_condicional(rango, [(f"AND(ISNUMBER({celda}),{celda}>={minima})", 3),
                                   (f"AND(ISNUMBER({celda}),{celda}<{minima})", 4)])

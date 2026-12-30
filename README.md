@@ -173,6 +173,15 @@ y elija «Usar lista de cotejo o escala…». Escriba los criterios, marque a ca
 
 Cada una sale en su propia hoja del Cuaderno, y la hoja de calificaciones toma la nota de ahí.
 
+**Unidades con porcentaje** (opcional en cada grupo): marque «Calificar cada unidad sobre 100, con un porcentaje» en los
+datos generales del *Cuaderno Docente* y escriba los porcentajes de la guía didáctica.
+
+* Cada unidad aporta su nota por su porcentaje, y la nota final se redondea (87.5 pasa a 88).
+* Quien reprueba una unidad no aprueba el curso, aunque la nota final le alcance.
+
+El **logo y el nombre del Centro Nacional de Innovación y Tecnología** en la hoja de asistencia salen solo en las sedes donde se
+activan (*Configuración → Sedes*). Las demás llevan su propio nombre.
+
 La revisión separa lo **obligatorio** (sin eso no se genera) de lo **recomendado** (se puede generar igual).
 
 El diseño (letra, fechas, anchos, colores de aprobado y ajuste a página legal) se aplica en `cuaderno/estilo.py`, sin

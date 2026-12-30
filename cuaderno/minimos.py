@@ -9,8 +9,8 @@ import math
 from datetime import date
 
 from cuaderno import fechas
-from cuaderno.generador import AUSENTE, PRESENTE, nota_final, resumen
-from cuaderno.notas import BASE, proyeccion
+from cuaderno.generador import AUSENTE, PRESENTE, analizar_notas, nota_final, resumen
+from cuaderno.notas import BASE, pesos_completos, proyeccion
 
 MINIMOS = {"asistencia": 0.70, "retencion": 0.80, "rendimiento": 0.80, "horas": 0.90}
 NOMBRES = {"asistencia": "Asistencia", "retencion": "Retención", "rendimiento": "Rendimiento",
@@ -88,6 +88,14 @@ def _rendimiento(datos, r):
     aplicadas = [ev for ev in evaluaciones if ev["id"] in con_nota]
     if not aplicadas:
         return None, "sin_datos", "Aún no hay notas."
+    if datos.get("con_ponderacion"):
+        if not pesos_completos(u.get("peso") for u in datos["unidades"]):
+            return None, "sin_datos", "Faltan los porcentajes de las unidades."
+        a = analizar_notas(datos)
+        valor = a["aprueban"] / a["evaluados"]
+        return valor, _nivel(valor, MINIMOS["rendimiento"]), (
+            f"{a['aprueban']} de {_n(a['evaluados'], 'evaluado')} aprueban" if a["completo"] else
+            f"Provisional: {a['aprueban']} de {a['evaluados']} van aprobando ({round(a['aplicados'], 1):g} % del curso evaluado)")
     if len(aplicadas) == len(evaluaciones) and r["puntos_totales"] >= BASE:
         aprobados, evaluados = r["aprobados"]["total"], r["evaluados"]["total"]
         return r["rendimiento"], _nivel(r["rendimiento"], MINIMOS["rendimiento"]), \
