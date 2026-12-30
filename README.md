@@ -16,6 +16,7 @@
 * **Control de Asistencia:** Un clic o una tecla por estudiante (Presente, Ausente, Tardía, Excusa, Justificada), total en vivo y aviso de faltas seguidas, con historial, resumen por sesión y **reporte en Excel** de cualquier grupo (porcentaje por estudiante, quién está bajo el mínimo y detalle por clase).
 * **Calificaciones:** Unidades didácticas, evaluaciones con su puntaje y hoja de notas con promedios, notas pendientes, estudiantes en riesgo y pegado desde Excel.
 * **Cuaderno Docente INATEC:** Para sedes como CI Nicaragua, la app pide los datos que exige el formulario oficial (plan calendario, informe memoria, valoración del curso), revisa qué falta y genera el Excel con el formato oficial ya lleno.
+* **Horario de la escuela (opcional):** Arma el horario de todas las secciones sin que un docente quede en dos aulas a la vez. Se indican las secciones, los bloques de 45 minutos de cada asignatura, los docentes y quién da cada clase; después se mueven clases a mano y sale en Excel por sección, por docente y general. Se activa en **Configuración → Horario de la escuela**.
 * **Seguridad:** Usuarios con roles y permisos por módulo, contraseñas con PBKDF2 y sal por usuario, bloqueo tras intentos fallidos y cambio obligatorio de contraseñas temporales.
 * **Uso sencillo:** Un mismo estilo en todas las pantallas, búsqueda en cada lista, el grupo elegido se conserva al cambiar de pantalla, los errores se muestran dentro del formulario y se avisa antes de perder cambios sin guardar. Si aún no hay grupos, el inicio guía los primeros pasos.
 * **Arquitectura de Datos Normalizada:** Base de datos relacional para evitar duplicidad de información.
@@ -222,6 +223,7 @@ RegistroAsistenciaEstudiante/
 ├── desinstalar.sh / .bat / .ps1
 ├── assets/                  # Recursos visuales (logo, ícono, diagrama)
 ├── cuaderno/                # Motor .xlsx y generador del Cuaderno Docente INATEC
+├── horario/                 # Horario de la escuela: búsqueda, revisión de choques y Excel
 ├── plantillas/              # Plantilla oficial del Cuaderno Docente (sin datos)
 ├── tests/                   # Pruebas automáticas de database.py
 └── views/                   # Módulos de interfaz
@@ -236,6 +238,9 @@ RegistroAsistenciaEstudiante/
     ├── copia_view.py        # Copia de seguridad de la base
     ├── roles_view.py        # Roles y permisos
     ├── usuarios_view.py     # Usuarios y cuenta propia
+    ├── horario_view.py      # Horario de la escuela: pasos, opciones y activarlo en Configuración
+    ├── horario_pasos.py     # Escuela, asignaturas, docentes y quién da cada clase
+    ├── horario_generar.py   # Generar, mover y exportar el horario
     ├── home_view.py         # Inicio: qué toca hoy y cómo va cada grupo, o primeros pasos
     ├── estudiantes_view.py  # Registro de estudiantes y carnets por sede
     ├── grupos_view.py       # Grupos e inscripciones
@@ -256,4 +261,5 @@ RegistroAsistenciaEstudiante/
 ```bash
 python3 -m unittest discover -s tests -v   # base de datos y Cuaderno Docente
 python3 tests/prueba_interfaz.py           # recorre la interfaz (abre ventanas unos segundos)
+python3 tests/prueba_horario.py            # recorre el horario de la escuela
 ```

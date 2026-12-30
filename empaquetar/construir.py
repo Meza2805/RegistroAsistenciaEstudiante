@@ -68,7 +68,7 @@ def carpeta():
     os.makedirs(os.path.join(app, "assets"))
     for a in ("main.py", "database.py", "version.py"):
         shutil.copy2(os.path.join(RAIZ, a), app)
-    for d in ("views", "cuaderno", "plantillas"):
+    for d in ("views", "cuaderno", "horario", "plantillas"):
         shutil.copytree(os.path.join(RAIZ, d), os.path.join(app, d), ignore=shutil.ignore_patterns("__pycache__", "~$*"))
     for a in ("asistencia.png", "asistencia.ico"):
         shutil.copy2(os.path.join(RAIZ, "assets", a), os.path.join(app, "assets"))

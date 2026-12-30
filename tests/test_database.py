@@ -187,6 +187,30 @@ class TestPermisos(BaseTest):
         self.assertEqual(db.obtener_permisos_usuario(uid)["usuarios"]["editar"], 1)
 
 
+class TestHorarios(BaseTest):
+    def test_guardar_y_copia_de_seguridad(self):
+        self.assertFalse(db.horario_activo())
+        db.activar_horario(True)
+        a = db.guardar_horario({"nombre": "I semestre", "docentes": ["Ñ"]}, self.id_admin)
+        b = db.guardar_horario({"nombre": "II semestre"}, self.id_admin)
+        self.assertEqual(db.guardar_horario({"nombre": "Primero", "docentes": ["Ñ"]}, self.id_admin, a), a)
+        copia = os.path.join(self.dir, "copia.db")
+        db.copiar_base(copia)
+        db.eliminar_horario(a)
+        db.activar_horario(False)
+        self.assertEqual((db.obtener_horarios(), db.obtener_horario(a), db.horario_activo()), ([(b, "II semestre")], None, False))
+        db.DB_NAME = copia
+        self.assertEqual((db.obtener_horario(a), db.horario_activo()), ({"nombre": "Primero", "docentes": ["Ñ"]}, True))
+
+    def test_permisos_en_una_base_anterior(self):
+        self.ejecutar("DELETE FROM Permisos WHERE modulo='horario'")
+        self.ejecutar("DROP TABLE Horarios")
+        db.inicializar_db()
+        self.assertEqual(db.obtener_permisos_usuario(self.id_admin)["horario"], {"ver": 1, "editar": 1, "eliminar": 1})
+        self.assertEqual(db.obtener_permisos_usuario(self.nuevo_docente())["horario"], {"ver": 1, "editar": 0, "eliminar": 0})
+        self.assertEqual(db.obtener_horarios(), [])
+
+
 class TestGruposYAsistencia(BaseTest):
     def setUp(self):
         super().setUp()

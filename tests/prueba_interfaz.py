@@ -125,7 +125,7 @@ lg.ent_pass.insert(0, "Profe#2026x")
 lg.intentar_login()
 pump()
 check("login correcto abre la ventana principal", root.state() != "withdrawn" and not toplevels(LoginView))
-check("menú del Creador completo", set(app.buttons) == {"home", "config", "estudiantes", "groups", "asistencia"},
+check("menú del Creador completo", set(app.buttons) == {"home", "config", "estudiantes", "groups", "asistencia", "horario"},
       app.buttons.keys())
 
 print("4. Recorrer todas las vistas (Creador)")
@@ -138,7 +138,7 @@ for key in ["config", "estudiantes", "groups", "asistencia", "home"]:
             for _, sub, _, _ in cfg.menu_options:
                 cfg.mostrar(sub)
                 pump()
-            check("Configuración: 8 secciones", len(cfg.menu_options) == 8)
+            check("Configuración: 9 secciones", len(cfg.menu_options) == 9)
         if key == "estudiantes":
             ev = app.content_area.winfo_children()[0]
             ev.mostrar("carnets")

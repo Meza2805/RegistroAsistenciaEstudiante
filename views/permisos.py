@@ -4,7 +4,7 @@ import database
 ACCIONES = {"ver": "ver", "editar": "crear o modificar", "eliminar": "desactivar o eliminar"}
 
 MODULOS = {"asistencia": "Asistencia", "grupos": "Grupos", "estudiantes": "Estudiantes",
-           "configuracion": "Configuración", "usuarios": "Usuarios", "roles": "Roles"}
+           "configuracion": "Configuración", "usuarios": "Usuarios", "roles": "Roles", "horario": "Horario"}
 
 
 def tiene_permiso(id_usuario, modulo, accion):

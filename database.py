@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import os
 import hashlib
@@ -422,6 +423,18 @@ def inicializar_db(recrear=False):
         UNIQUE(id_rol, modulo)
     )''')
 
+    # --- TABLA: HORARIOS DE LA ESCUELA (uno por semestre; datos es el JSON que describe horario/datos.py) ---
+    cursor.execute('''CREATE TABLE IF NOT EXISTS Horarios (
+        id_horario         INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre             TEXT NOT NULL,
+        datos              TEXT NOT NULL,
+        usuario_modifica   INTEGER,
+        fecha_modificacion TEXT
+    )''')
+
+    # --- TABLA: AJUSTES (opciones de toda la instalación) ---
+    cursor.execute("CREATE TABLE IF NOT EXISTS Ajustes (clave TEXT PRIMARY KEY, valor TEXT)")
+
     # --- TABLA: GRUPOS ---
     cursor.execute(_SQL_GRUPOS.format(tabla="Grupos"))
 
@@ -566,7 +579,7 @@ def inicializar_db(recrear=False):
     # (ver crear_usuario_inicial), nunca con credenciales fijas en el código.
 
     # --- SEMILLAS: PERMISOS POR ROL ---
-    MODULOS = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles"]
+    MODULOS = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles", "horario"]
 
     def seed_permisos(nombre_rol, ver, editar, eliminar):
         cursor.execute("SELECT id_rol FROM Roles WHERE nombre_rol=?", (nombre_rol,))
@@ -582,14 +595,14 @@ def inicializar_db(recrear=False):
                               VALUES (?, ?, ?, ?, ?)''', (id_rol, mod, v, e, d))
 
     seed_permisos("Docente",
-        ver=["estudiantes", "grupos", "asistencia"],
+        ver=["estudiantes", "grupos", "asistencia", "horario"],
         editar=["asistencia"],
         eliminar=[])
 
     seed_permisos("Admin",
         ver=MODULOS,
-        editar=["configuracion", "estudiantes", "grupos", "asistencia", "usuarios"],
-        eliminar=["estudiantes", "grupos", "asistencia"])
+        editar=["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "horario"],
+        eliminar=["estudiantes", "grupos", "asistencia", "horario"])
 
     seed_permisos("Creador",
         ver=MODULOS,
@@ -1420,7 +1433,7 @@ def verificar_email_duplicado(email, excluir_id=None):
 
 # --- CRUD ROLES ---
 
-MODULOS_SISTEMA = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles"]
+MODULOS_SISTEMA = ["configuracion", "estudiantes", "grupos", "asistencia", "usuarios", "roles", "horario"]
 
 def obtener_todos_roles():
     conn = obtener_conexion()
@@ -2531,6 +2544,63 @@ def obtener_datos_cuaderno(id_grupo):
     datos["reforzados"] = {k: v[0] for k, v in obtener_reforzamientos(id_grupo).items() if k in datos["notas"]}
     datos["textos_repetidos"] = _textos_repetidos(id_grupo)
     return datos
+
+
+# --- HORARIO DE LA ESCUELA ---
+
+def horario_activo():
+    """Es opcional: solo se ve en el menú si se activa en Configuración."""
+    conn = obtener_conexion()
+    fila = conn.execute("SELECT valor FROM Ajustes WHERE clave='horario'").fetchone()
+    conn.close()
+    return bool(fila and fila[0] == "1")
+
+
+def activar_horario(si):
+    conn = obtener_conexion()
+    conn.execute("INSERT OR REPLACE INTO Ajustes (clave, valor) VALUES ('horario', ?)", ("1" if si else "0",))
+    conn.commit()
+    conn.close()
+
+
+def obtener_horarios():
+    """[(id, nombre)], el último modificado primero."""
+    conn = obtener_conexion()
+    filas = conn.execute("SELECT id_horario, nombre FROM Horarios ORDER BY fecha_modificacion DESC, id_horario DESC").fetchall()
+    conn.close()
+    return filas
+
+
+def obtener_horario(id_horario):
+    conn = obtener_conexion()
+    fila = conn.execute("SELECT datos FROM Horarios WHERE id_horario=?", (id_horario,)).fetchone()
+    conn.close()
+    return json.loads(fila[0]) if fila else None
+
+
+def guardar_horario(datos, id_usuario, id_horario=None):
+    """Crea el horario, o actualiza el indicado. Devuelve su id."""
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    texto = json.dumps(datos, ensure_ascii=False)
+    conn = obtener_conexion()
+    try:
+        if id_horario is None:
+            id_horario = conn.execute("INSERT INTO Horarios (nombre, datos, usuario_modifica, fecha_modificacion) VALUES (?, ?, ?, ?)",
+                                      (datos["nombre"], texto, id_usuario, ahora)).lastrowid
+        else:
+            conn.execute("UPDATE Horarios SET nombre=?, datos=?, usuario_modifica=?, fecha_modificacion=? WHERE id_horario=?",
+                         (datos["nombre"], texto, id_usuario, ahora, id_horario))
+        conn.commit()
+    finally:
+        conn.close()
+    return id_horario
+
+
+def eliminar_horario(id_horario):
+    conn = obtener_conexion()
+    conn.execute("DELETE FROM Horarios WHERE id_horario=?", (id_horario,))
+    conn.commit()
+    conn.close()
 
 
 # =============================================================================

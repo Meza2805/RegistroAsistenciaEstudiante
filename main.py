@@ -13,6 +13,7 @@ from views.configuracion_view import ConfiguracionView
 from views.estudiantes_view import EstudiantesView
 from views.grupos_view import GruposView
 from views.asistencia_view import AsistenciaView
+from views.horario_view import HorarioView
 from views import tema, ui
 
 class AppAsistencia:
@@ -89,6 +90,7 @@ class AppAsistencia:
         ("Asistencia", "asistencia", "asistencia"),
         ("Grupos", "groups", "grupos"),
         ("Estudiantes", "estudiantes", "estudiantes"),
+        ("Horario", "horario", "horario"),  # Opcional: se activa en Configuración
         ("Configuración", "config", None),
     ]
 
@@ -113,6 +115,8 @@ class AppAsistencia:
             btn.bind("<Enter>", lambda e, b=btn: b.config(bg="#2f3b44"))
             btn.bind("<Leave>", lambda e, b=btn: b.config(bg=tema.TINTA))
             self.buttons[clave] = btn
+        self._mostrar_horario()
+        self.root.bind("<<MenuCambio>>", lambda e: self._mostrar_horario())
 
         cuenta = tk.Menubutton(self.navbar, text=f"👤  {self.usuario_nombre}  ▾", bg=tema.TINTA, fg="white",
                                activebackground="#2f3b44", activeforeground="white", relief="flat", cursor="hand2",
@@ -127,6 +131,15 @@ class AppAsistencia:
         self.content_area = tk.Frame(self.root, bg=tema.FONDO)
         self.content_area.pack(expand=True, fill="both")
         self.switch_tab("home")
+
+    def _mostrar_horario(self):
+        """Pone o quita «Horario» del menú según lo elegido en Configuración."""
+        if "horario" in self.buttons:
+            marco = self.buttons["horario"].master
+            if database.horario_activo():
+                marco.pack(side="left", fill="y", before=self.buttons["config"].master)
+            else:
+                marco.pack_forget()
 
     def abrir_mi_cuenta(self):
         if self.switch_tab("config"):
@@ -158,7 +171,7 @@ class AppAsistencia:
                             self.pasar_lista, self.ir_a)
         else:
             view = {"config": ConfiguracionView, "estudiantes": EstudiantesView, "groups": GruposView,
-                    "asistencia": AsistenciaView}[key](self.content_area, self.usuario_id)
+                    "asistencia": AsistenciaView, "horario": HorarioView}[key](self.content_area, self.usuario_id)
             if key in ("estudiantes", "config"):
                 view.ir_a = self.ir_a  # Para abrir un grupo desde una ficha
             if key == "groups":
