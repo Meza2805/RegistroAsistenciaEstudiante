@@ -50,7 +50,8 @@ def _nivel(valor, minimo):
 
 def _asistencia(datos, r, e):
     if r["asistencia"] is None:
-        return None, "sin_datos", "Aún no hay asistencia registrada."
+        return None, "sin_datos", ("La lleva en un documento aparte." if datos.get("con_asistencia") == 0 else
+                                   "Aún no hay asistencia registrada.")
     valor, minimo = r["asistencia"], MINIMOS["asistencia"]
     detalle = f"{r['asistencia_real']} de {r['asistencia_esperada']} asistencias"
     faltan = (e["total"] or 0) - e["dadas"]
@@ -206,7 +207,8 @@ def _asistencia_y_retencion(datos, r):
         if excusas:
             partes.append(f"{_n(excusas, 'ausencia')} {'fue justificada' if excusas == 1 else 'fueron justificadas'}.")
     else:
-        partes.append("[No hay asistencia registrada.]")
+        partes.append("[Indique el porcentaje de asistencia.]" if datos.get("con_asistencia") == 0 else
+                      "[No hay asistencia registrada.]")
     bajos = [n for k, n in (("asistencia", "la asistencia"), ("retencion", "la retención"))
              if r[k] is not None and r[k] < MINIMOS[k]]
     if bajos:

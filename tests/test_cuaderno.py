@@ -250,6 +250,123 @@ class TestDatosCuaderno(BaseCuaderno):
             generador.generar(db.obtener_datos_cuaderno(self.g), os.path.join(self.dir, "x.xlsx"))
 
 
+class TestOpcionesDelGrupo(BaseCuaderno):
+    """La hoja de asistencia y el proyecto de evaluación se eligen en cada grupo."""
+
+    def generar(self, **opciones):
+        if opciones:
+            db.guardar_cuaderno(self.g, opciones, self.u)
+        ruta = os.path.join(self.dir, "opciones.xlsx")
+        generador.generar(db.obtener_datos_cuaderno(self.g), ruta)
+        return Libro(ruta)
+
+    def libro(self):
+        with zipfile.ZipFile(os.path.join(self.dir, "opciones.xlsx")) as z:
+            return z.read("xl/workbook.xml").decode("utf-8")
+
+    def test_sin_tocar_nada_todo_sigue_igual(self):
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((d["con_asistencia"], d["con_proyecto"]), (1, 0))
+        self.assertFalse([p for p in generador.pendientes(d) if p["paso"] == "proyecto"])
+        lb = self.generar()
+        self.assertNotIn("Proyecto", " ".join(lb.rutas))
+        self.assertNotIn('<sheet name="Asistencia" sheetId="12" state', self.libro())
+
+    def test_una_base_anterior_recibe_los_campos_sin_perder_datos(self):
+        conn = db.obtener_conexion()
+        with conn:
+            for tabla, columna in (("CuadernoGrupo", "con_asistencia"), ("CuadernoGrupo", "con_proyecto"),
+                                   ("UnidadesGrupo", "capacidad"), ("Evaluaciones", "instrumento"), ("Evaluaciones", "fecha")):
+                conn.execute(f"ALTER TABLE {tabla} DROP COLUMN {columna}")
+        conn.close()
+        db.inicializar_db()
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((d["con_asistencia"], d["con_proyecto"], d["codigo_grupo"]), (1, 0, "CCA-TEST"))
+        self.assertEqual([ev["puntos"] for u in d["unidades"] for ev in u["evaluaciones"]], [40, 60])
+
+    def test_asistencia_aparte_conserva_los_promedios(self):
+        lb = self.generar(con_asistencia=0)
+        self.assertIn('<sheet name="Asistencia" sheetId="12" state="hidden"', self.libro())
+        self.assertNotIn("Print_Area\" localSheetId=\"3\"", self.libro())  # LibreOffice la imprimiría
+        self.assertNotIn("APELLIDO", lb.hoja("Asistencia").to_xml())  # Oculta y sin datos de nadie
+        for hoja in lb.rutas:
+            self.assertNotRegex(lb.hoja(hoja).to_xml(), r"<f>[^<]*Asistencia!")
+        r = generador.resumen(db.obtener_datos_cuaderno(self.g))
+        self.assertIn(f"<v>{self.N_EST}</v>", lb.hoja("Portada")._celda_xml("F9"))
+        self.assertIn(f"<v>{r['asistencia']}</v>", lb.hoja("Informe Memoria")._celda_xml("A25"))
+        self.assertIn(f"<v>{r['asistencia_real']}</v>", lb.hoja("Valoración del Curso")._celda_xml("G21"))
+
+    def test_asistencia_aparte_y_sin_clases_registradas(self):
+        conn = db.obtener_conexion()
+        with conn:
+            conn.execute("DELETE FROM DetalleAsistencia")
+            conn.execute("DELETE FROM SesionesAsistencia")
+        conn.close()
+        faltan, avisos = generador.revisar(db.obtener_datos_cuaderno(self.g))
+        self.assertEqual(faltan, [])  # La asistencia nunca fue obligatoria para generar
+        self.assertTrue(any("No hay clases" in a for a in avisos))
+        lb = self.generar(con_asistencia=0)
+        self.assertFalse(any("No hay clases" in a for a in generador.revisar(db.obtener_datos_cuaderno(self.g))[1]))
+        for hoja, celda in (("Informe Memoria", "A25"), ("Valoración del Curso", "B21"), ("Valoración del Curso", "G21")):
+            self.assertNotIn("<v>", lb.hoja(hoja)._celda_xml(celda))
+
+    def test_proyecto_de_evaluacion(self):
+        import re
+        import xml.dom.minidom
+        db.guardar_capacidad(self.u1, "Prepara el entorno & escribe código")
+        db.guardar_instrumento(self.ev1, "Lista de cotejo", "2026-07-16")
+        lb = self.generar(con_proyecto=1)
+        hojas = re.findall(r'<sheet name="([^"]+)"', self.libro())
+        self.assertEqual(hojas[hojas.index("Calificaciones Detalle") - 2:][:2],
+                         ["Proyecto Evaluación UD1", "Proyecto Evaluación UD2"])
+        # Cada área de impresión sigue apuntando a su propia hoja
+        areas = re.findall(r'localSheetId="(\d+)"[^>]*>\'?([^\'!]+)\'?!', self.libro())
+        self.assertGreater(len(areas), 8)
+        for i, hoja in areas:
+            self.assertEqual(hojas[int(i)], hoja)
+        h = "Proyecto Evaluación UD1"
+        self.assertEqual([lb.texto(h, c) for c in ("D9", "D10", "I6", "A14", "E14", "I14")],
+                         ["UD1. Fundamentos", "Prepara el entorno & escribe código", "16/07/2026", "Reto 1",
+                          "Lista de cotejo", "40 pts"])
+        with zipfile.ZipFile(os.path.join(self.dir, "opciones.xlsx")) as z:
+            self.assertEqual(len(z.namelist()), len(set(z.namelist())))
+            tipos = z.read("[Content_Types].xml").decode()
+            for n in z.namelist():
+                if n.endswith((".xml", ".rels")):
+                    xml.dom.minidom.parseString(z.read(n))
+                if n.startswith(("xl/worksheets/sheet", "xl/drawings/drawing")):
+                    self.assertIn(f'PartName="/{n}"', tipos)
+        x = lb.hoja(h).to_xml()
+        pos = [x.index(f"<{b}") for b in ("sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData",
+                                          "mergeCells", "printOptions", "pageMargins", "pageSetup", "headerFooter", "drawing")]
+        self.assertEqual(pos, sorted(pos))
+
+    def test_lo_que_falta_en_el_proyecto_no_impide_generar(self):
+        db.guardar_cuaderno(self.g, {"con_proyecto": 1}, self.u)
+        db.guardar_unidad(self.g, 3, "Sin evaluar")
+        db.guardar_instrumento(self.ev2, "Rúbrica", "2027-01-15")
+        lista = [p for p in generador.pendientes(db.obtener_datos_cuaderno(self.g))]
+        self.assertFalse([p for p in lista if p["obligatorio"]])
+        self.assertEqual([p["nombres"] for p in lista if p["paso"] == "proyecto"],
+                         [["UD1. Fundamentos", "UD2. Backend"], ["Reto 1"], ["Reto 1"], ["Proyecto"]])
+        self.assertIn(["UD3. Sin evaluar"], [p["nombres"] for p in lista])
+        self.assertNotIn("Proyecto Evaluación UD3", self.generar().rutas)
+
+    def test_copiar_grupo_lleva_las_opciones_y_no_las_fechas(self):
+        db.guardar_cuaderno(self.g, {"con_asistencia": 0, "con_proyecto": 1}, self.u)
+        db.guardar_capacidad(self.u1, "Programa")
+        db.guardar_instrumento(self.ev1, "Rúbrica", "2026-07-16")
+        n = db.obtener_datos_cuaderno(db.copiar_grupo(self.g, 1, 1, "OTRO", "", "2026-10-06", "2026-11-19", "Martes", {},
+                                                      True, self.u))
+        self.assertEqual((n["con_asistencia"], n["con_proyecto"], n["unidades"][0]["capacidad"]), (0, 1, "Programa"))
+        ev = n["unidades"][0]["evaluaciones"][0]
+        self.assertEqual((ev["instrumento"], ev["fecha"]), ("Rúbrica", None))
+        # Un grupo nuevo de la misma sede no hereda las opciones
+        otro = db.insertar_grupo(1, 1, 1, 1, self.u, "NUEVO")
+        s = db.datos_sugeridos_cuaderno(otro, self.u)
+        self.assertEqual((s["con_asistencia"], s["con_proyecto"]), (1, 0))
+
+
 class TestExcelGenerado(BaseCuaderno):
     def setUp(self):
         super().setUp()

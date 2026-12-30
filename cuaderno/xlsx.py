@@ -418,6 +418,74 @@ class Libro:
         xfs[indice] = f"{apertura}>{alineacion}</xf>" if alineacion else f"{apertura}/>"
         self._guardar_bloque("cellXfs", bloque, xfs)
 
+    def estilo_nuevo(self, letra, tam, negrita=False, fondo=None, borde=False, alinear=None):
+        """Agrega un estilo de celda propio y devuelve su índice."""
+        fuente = self._agregar("fonts", "font", f"<font>{'<b/>' if negrita else ''}<sz val=\"{tam}\"/>"
+                               f'<color rgb="FF000000"/><name val="{letra}"/></font>')
+        relleno = 0 if fondo is None else self._agregar(
+            "fills", "fill", f'<fill><patternFill patternType="solid"><fgColor rgb="{fondo}"/>'
+            '<bgColor indexed="64"/></patternFill></fill>')
+        lados = "".join(f'<{k} style="thin"><color rgb="FF000000"/></{k}>' for k in ("left", "right", "top", "bottom"))
+        marco = self._agregar("borders", "border", f"<border>{lados}<diagonal/></border>") if borde else 0
+        alineacion = " ".join(f'{k}="{v}"' for k, v in (alinear or {}).items())
+        return self._agregar("cellXfs", "xf", f'<xf numFmtId="0" fontId="{fuente}" fillId="{relleno}" borderId="{marco}" '
+                             'xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+                             f"<alignment {alineacion}/></xf>")
+
+    # --- hojas del libro -----------------------------------------------------------
+    def ocultar(self, nombre):
+        """La hoja queda fuera de la vista y de la impresión, como las que la plantilla ya trae ocultas."""
+        wb = re.sub(rf'(<sheet name="{re.escape(escape(nombre))}" sheetId="\d+")(?: state="\w+")?',
+                    r'\1 state="hidden"', self._texto("xl/workbook.xml"))
+        # LibreOffice imprime las hojas ocultas que tienen área de impresión
+        wb = re.sub(rf'<definedName name="_xlnm.Print_Area" localSheetId="{self.indices[nombre]}"[^>]*>[^<]*</definedName>',
+                    "", wb)
+        self._partes["xl/workbook.xml"] = wb.encode("utf-8")
+
+    def agregar_hoja(self, nombre, antes_de, logo_de):
+        """Hoja en blanco delante de `antes_de`, con las mismas imágenes que la hoja `logo_de`."""
+        n = 1 + max(int(x) for p in self._orden for x in re.findall(r"xl/worksheets/sheet(\d+)\.xml$", p))
+        k = 1 + max(int(x) for p in self._orden for x in re.findall(r"xl/drawings/drawing(\d+)\.xml$", p))
+        hoja, dibujo, origen = f"xl/worksheets/sheet{n}.xml", f"xl/drawings/drawing{k}.xml", self._dibujo(logo_de)
+        rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        encabezado = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        nuevas = {
+            hoja: f'{encabezado}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{rels}">'
+                  '<dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+                  '<sheetFormatPr defaultRowHeight="15"/><sheetData/><pageMargins left="0.25" right="0.25" top="0.75" '
+                  'bottom="0.75" header="0.2" footer="0.2"/><drawing r:id="rId1"/></worksheet>',
+            f"xl/worksheets/_rels/sheet{n}.xml.rels":
+                f'{encabezado}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId1" Type="{rels}/drawing" Target="../drawings/drawing{k}.xml"/></Relationships>',
+            dibujo: self._texto(origen),
+            f"xl/drawings/_rels/drawing{k}.xml.rels":
+                self._texto(origen.replace("drawings/", "drawings/_rels/") + ".rels")}
+        for parte, xml in nuevas.items():
+            self._partes[parte] = xml.encode("utf-8")
+            self._orden.append(parte)
+        tipos = "application/vnd.openxmlformats-officedocument."
+        self._partes["[Content_Types].xml"] = self._texto("[Content_Types].xml").replace(
+            "</Types>", f'<Override PartName="/{hoja}" ContentType="{tipos}spreadsheetml.worksheet+xml"/>'
+            f'<Override PartName="/{dibujo}" ContentType="{tipos}drawing+xml"/></Types>').encode("utf-8")
+        self._partes["xl/_rels/workbook.xml.rels"] = self._texto("xl/_rels/workbook.xml.rels").replace(
+            "</Relationships>", f'<Relationship Id="rIdHoja{n}" Type="{rels}/worksheet" '
+            f'Target="worksheets/sheet{n}.xml"/></Relationships>').encode("utf-8")
+
+        wb, lugar = self._texto("xl/workbook.xml"), self.indices[antes_de]
+        # Los nombres definidos señalan su hoja por posición: los de las siguientes se corren una
+        wb = re.sub(r'localSheetId="(\d+)"',
+                    lambda m: f'localSheetId="{int(m.group(1)) + (int(m.group(1)) >= lugar)}"', wb)
+        libre = 1 + max(int(x) for x in re.findall(r'sheetId="(\d+)"', wb))
+        siguiente = f'<sheet name="{escape(antes_de)}"'
+        wb = wb.replace(siguiente, f'<sheet name="{escape(nombre)}" sheetId="{libre}" r:id="rIdHoja{n}"/>{siguiente}', 1)
+        self._partes["xl/workbook.xml"] = wb.encode("utf-8")
+        self.indices = {h: i + (i >= lugar) for h, i in self.indices.items()}
+        self.indices[nombre], self.rutas[nombre] = lugar, hoja
+        # El resumen del archivo lista las hojas de la plantilla: Excel lo vuelve a escribir al guardar
+        self._partes["docProps/app.xml"] = re.sub(r"<(HeadingPairs|TitlesOfParts)>.*?</\1>", "",
+                                                  self._texto("docProps/app.xml"), flags=re.S).encode("utf-8")
+        return self.hoja(nombre)
+
     # --- imágenes y vista del libro ----------------------------------------------
     def _dibujo(self, hoja):
         ruta = self.rutas[hoja]

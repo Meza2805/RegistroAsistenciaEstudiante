@@ -385,6 +385,37 @@ cu.marcar_con_asistencia()
 check("marca las clases dadas", next(p[6] for p in db.obtener_plan(g) if p[0] == act) == 1)
 db.eliminar_actividad(act)
 cu.cargar_unidades()
+check("sin activarlo no aparece el proyecto de evaluación", "proyecto" not in cu.pasos() and
+      not cu._menu["proyecto"][0].winfo_manager(), cu.pasos())
+cu._vars_datos["carga_horaria"][0].set("120")
+pump()
+check("en un curso largo lo sugiere sin activarlo", "más de 100 horas" in cu._notas_opciones["con_proyecto"]["text"] and
+      not cu._vars_opciones["con_proyecto"].get())
+cu._vars_datos["carga_horaria"][0].set("30")
+cu._vars_opciones["con_proyecto"].set(True)
+cu._vars_opciones["con_asistencia"].set(False)
+check("guarda las opciones del grupo", cu.guardar() and [db.obtener_cuaderno(g)[k] for k in ("con_asistencia", "con_proyecto")]
+      == [0, 1])
+pump()
+check("al activarlo aparece su paso", cu.pasos()[2] == "proyecto" and cu._menu["proyecto"][0].winfo_manager() == "pack")
+cu.ir("proyecto")
+_pedir, cv.pedir = cv.pedir, lambda *a, **k: {"capacidad": "Programa en Java", "instrumento": "Rúbrica", "fecha": "2026-10-15"}
+for _fila in (f"u{id_u}", f"e{ev}"):
+    cu.tree_proyecto.selection_set(_fila)
+    cu._editar_proyecto()
+cv.pedir = _pedir
+pump()
+check("completa el proyecto de evaluación", db.obtener_proyecto(g) == ({id_u: "Programa en Java"}, {ev: ("Rúbrica", "2026-10-15")})
+      and cu._menu["proyecto"][4]["text"] == "Completo", cu._menu["proyecto"][4]["text"])
+os.remove(salida_xlsx)
+cu.ir("revisar")
+cu._generar()
+check("genera el Excel con las opciones", os.path.exists(salida_xlsx), ultimo())
+cu._vars_opciones["con_proyecto"].set(False)
+cu._vars_opciones["con_asistencia"].set(True)
+cu.guardar()
+check("al desactivarlo desaparece y conserva lo escrito", "proyecto" not in cu.pasos() and
+      db.obtener_proyecto(g)[0][id_u] == "Programa en Java")
 cu.corregir("carnet")
 check("Corregir lleva a la sección de carnets", app.current_tab == "estudiantes", app.current_tab)
 app.switch_tab("home")

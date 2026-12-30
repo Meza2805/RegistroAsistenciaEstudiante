@@ -14,16 +14,17 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
     val_puntaje                                                    -> 0..10 | None
     estudiantes: [{"id", "nombre", "cedula", "carnet", "sexo" ('F'|'M'|None), "activo"}]
     sesiones:    [{"fecha": date, "estados": {id_estudiante: 'P'|'A'|'T'|'E'|'J'}}]
-    unidades:    [{"numero", "nombre",
+    con_asistencia, con_proyecto                                   -> 1 | 0: qué hojas opcionales lleva
+    unidades:    [{"numero", "nombre", "capacidad",
                    "actividades":  [{"actividad", "horas", "fecha", "impartida", "incidencias", "estrategia"}],
-                   "evaluaciones": [{"id", "nombre", "puntos"}]}]
+                   "evaluaciones": [{"id", "nombre", "puntos", "instrumento", "fecha"}]}]
     notas:       {(id_evaluacion, id_estudiante): nota}
 """
 import os
 import re
 from datetime import date
 
-from cuaderno import estilo
+from cuaderno import estilo, proyecto
 from cuaderno.fechas import DIAS
 from cuaderno.xlsx import Libro, col_a_num, num_a_col
 
@@ -47,6 +48,11 @@ def romano(n):
 # ---------------------------------------------------------------------------
 # Cálculos (también los usa la pantalla de revisión)
 # ---------------------------------------------------------------------------
+
+def con_asistencia(datos):
+    """False si el docente decidió que la asistencia va en un documento aparte."""
+    return datos.get("con_asistencia") != 0
+
 
 def nota_final(datos, id_est):
     return sum(datos["notas"].get((ev["id"], id_est)) or 0
@@ -99,9 +105,9 @@ def resumen(datos):
     }
 
 
-LUGARES = {"datos": "Datos generales", "plan": "Plan", "informe": "Informe Memoria", "valoracion": "Valoración del Curso",
-           "calificaciones": "Calificaciones", "asistencia": "Asistencia", "inscripciones": "Inscripciones",
-           "sexo": "Estudiantes", "carnet": "Estudiantes"}
+LUGARES = {"datos": "Datos generales", "plan": "Plan", "proyecto": "Proyecto de evaluación",
+           "informe": "Informe Memoria", "valoracion": "Valoración del Curso", "calificaciones": "Calificaciones",
+           "asistencia": "Asistencia", "inscripciones": "Inscripciones", "sexo": "Estudiantes", "carnet": "Estudiantes"}
 
 
 def pendientes(datos, hoy=None):
@@ -158,7 +164,10 @@ def pendientes(datos, hoy=None):
                 ("llega" if futuras == 1 else "llegan") + " a su fecha."
 
     if not datos["sesiones"]:
-        anotar("asistencia", "No hay clases registradas.")
+        if con_asistencia(datos):
+            anotar("asistencia", "No hay clases registradas: la hoja Asistencia saldrá sin fechas.")
+        else:
+            anotar("informe", "El porcentaje de asistencia saldrá en blanco: escríbalo en el Excel.")
     elif ini and fin:
         fuera = sum(1 for s in datos["sesiones"] if not ini <= s["fecha"] <= fin)
         if fuera:
@@ -175,6 +184,10 @@ def pendientes(datos, hoy=None):
     if sin_nota:
         anotar("calificaciones", ("Falta " if sin_nota == 1 else "Faltan ") + n(sin_nota, "nota", "notas")
                + " de estudiantes activos.")
+
+    if datos.get("con_proyecto"):
+        for paso, texto, afectados in proyecto.faltantes(datos):
+            anotar(paso, texto, nombres=afectados)
 
     for paso, texto, afectados in [
             ("sexo", "sin sexo registrado (necesario para las estadísticas).",
@@ -225,14 +238,21 @@ def generar(datos, ruta_salida, plantilla=PLANTILLA):
     r = resumen(datos)
     estilo.preparar(lb, len(datos["sesiones"]))
     _portada(lb, datos)
-    asis = _asistencia(lb, datos)
-    lb.hoja("Portada").set("F9", None, formula=f"Asistencia!H{asis['fila_matricula']}")
+    asis = None
+    if con_asistencia(datos):
+        asis = _asistencia(lb, datos)
+        lb.hoja("Portada").set("F9", None, formula=f"Asistencia!H{asis['fila_matricula']}")
+    else:
+        lb.ocultar("Asistencia")  # Queda la de la plantilla, sin datos
+        lb.hoja("Portada").set("F9", len(datos["estudiantes"]))
     plan = _plan_calendario(lb, datos)
     detalle = _calificaciones_detalle(lb, datos)
     modulo = _calif_por_modulo(lb, datos, detalle, r)
     _informe_memoria(lb, datos, r, asis, modulo)
     _valoracion(lb, datos, r, modulo)
     estilo.terminar(lb, datos, {"plan": plan, "asistencia": asis, "detalle": detalle, "modulo": modulo})
+    if datos.get("con_proyecto"):
+        proyecto.agregar(lb, datos)
     lb.propiedades(lastModifiedBy="SPAE")
     lb.guardar(ruta_salida)
     return ruta_salida
@@ -534,7 +554,10 @@ def _informe_memoria(lb, d, r, asis, modulo):
     h.set("A21", r["unidades_impartidas"] / r["unidades_programadas"] if r["unidades_programadas"] else None)
     h.set("B21", r["horas_impartidas"] / d["carga_horaria"] if d.get("carga_horaria") else None)
     h.set("C23", d.get("concl_asistencia"))
-    h.set("A25", None, formula=f"Asistencia!{asis['promedio_general']}")
+    if asis:
+        h.set("A25", None, formula=f"Asistencia!{asis['promedio_general']}")
+    else:
+        h.set("A25", r["asistencia"])
     h.set("B25", None, formula=f"{cm}!{modulo['retencion']}")
     h.set("B27", d.get("concl_rendimiento"))
     h.set("A28", None, formula=f"{cm}!{modulo['rendimiento']}")
@@ -559,8 +582,9 @@ def _valoracion(lb, d, r, modulo):
     h.set("B19", d.get("carga_horaria"))
     h.set("G19", r["horas_impartidas"])
     h.set("J19", None, formula='IF(B19=0,"",G19/B19)')
-    h.set("B21", r["asistencia_esperada"])
-    h.set("G21", r["asistencia_real"])
+    sin_dato = not con_asistencia(d) and not d["sesiones"]  # Va aparte: lo escribe el docente
+    h.set("B21", None if sin_dato else r["asistencia_esperada"])
+    h.set("G21", None if sin_dato else r["asistencia_real"])
     h.set("J21", None, formula='IF(B21=0,"",G21/B21)')
     fm, fr = modulo["fila_matricula"], modulo["fila_rendimiento"]
     h.set("B23", None, formula=f"{cm}!E{fr}")

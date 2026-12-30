@@ -56,7 +56,8 @@ def preparar(lb, sesiones):
 def terminar(lb, d, info):
     _portada(lb)
     _plan(lb, d, info["plan"])
-    _asistencia(lb, d, info["asistencia"])
+    if info["asistencia"]:
+        _asistencia(lb, d, info["asistencia"])
     _detalle(lb, d, info["detalle"])
     _modulo(lb, d, info["modulo"])
     _informe(lb, d)

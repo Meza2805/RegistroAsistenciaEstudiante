@@ -450,13 +450,6 @@ def inicializar_db(recrear=False):
     )''')
 
     # --- CUADERNO DOCENTE (INATEC) Y CALIFICACIONES ---
-    # Migración: campos nuevos en tablas existentes
-    for tabla, columna, definicion in [("Centros", "genera_cuaderno", "INTEGER DEFAULT 0"),
-                                       ("Estudiantes", "sexo", "TEXT")]:
-        cursor.execute(f"PRAGMA table_info({tabla})")
-        if columna not in {fila[1] for fila in cursor.fetchall()}:
-            cursor.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
-
     cursor.execute('''CREATE TABLE IF NOT EXISTS CuadernoGrupo (
         id_grupo INTEGER PRIMARY KEY,
         centro_tecnologico TEXT, nivel_formacion TEXT, carrera_curso TEXT, modulo_formativo TEXT,
@@ -510,6 +503,20 @@ def inicializar_db(recrear=False):
         FOREIGN KEY (id_evaluacion) REFERENCES Evaluaciones(id_evaluacion) ON DELETE CASCADE,
         FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante)
     )''')
+
+    # Migración: campos nuevos en tablas existentes
+    for tabla, columna, definicion in [("Centros", "genera_cuaderno", "INTEGER DEFAULT 0"),
+                                       ("Estudiantes", "sexo", "TEXT"),
+                                       # Opciones de cada grupo: qué lleva su Cuaderno Docente
+                                       ("CuadernoGrupo", "con_asistencia", "INTEGER DEFAULT 1"),
+                                       ("CuadernoGrupo", "con_proyecto", "INTEGER DEFAULT 0"),
+                                       # Proyecto de evaluación
+                                       ("UnidadesGrupo", "capacidad", "TEXT"),
+                                       ("Evaluaciones", "instrumento", "TEXT"),
+                                       ("Evaluaciones", "fecha", "TEXT")]:
+        cursor.execute(f"PRAGMA table_info({tabla})")
+        if columna not in {fila[1] for fila in cursor.fetchall()}:
+            cursor.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
 
     # --- SEMILLAS ---
     cursor.execute("INSERT OR IGNORE INTO Roles (nombre_rol, descripcion) VALUES ('Admin', 'Acceso total')")
@@ -1844,6 +1851,7 @@ CAMPOS_CUADERNO = [
     "horario", "dias_clase", "nota_minima", "fecha_informe", "concl_programacion", "concl_asistencia",
     "concl_rendimiento", "concl_incidencias", "propuestas_mejora", "val_material", "val_fungible",
     "val_ambientes", "val_condiciones", "val_asesoria", "val_estructura", "val_puntaje", "fecha_valoracion",
+    "con_asistencia", "con_proyecto",
 ]
 
 
@@ -1910,7 +1918,7 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
                      dias_clase=",".join(obtener_dias_clase(id_grupo)))
     if u:
         datos["docente"] = " ".join(p for p in u if p)
-    datos["nota_minima"] = 60
+    datos.update(nota_minima=60, con_asistencia=1, con_proyecto=0)
     if previo:
         for campo, valor in zip(["centro_tecnologico", "lugar_realizacion", "sector", "nivel_formacion",
                                  "docente", "nota_minima"], previo):
@@ -1981,17 +1989,18 @@ def copiar_grupo(id_origen, id_anio, id_turno, codigo, temporada, fecha_inicio, 
             conn.execute(f"INSERT INTO CuadernoGrupo ({', '.join(columnas)}) "
                          f"VALUES ({', '.join('?' * len(columnas))})",
                          [nuevo] + [datos[c] for c in CAMPOS_CUADERNO] + [id_usuario, ahora])
-            for id_unidad, numero, nombre in conn.execute(
-                    "SELECT id_unidad, numero, nombre FROM UnidadesGrupo WHERE id_grupo=?", (id_origen,)).fetchall():
-                unidad = conn.execute("INSERT INTO UnidadesGrupo (id_grupo, numero, nombre) VALUES (?, ?, ?)",
-                                      (nuevo, numero, nombre)).lastrowid
+            for id_unidad, numero, nombre, capacidad in conn.execute(
+                    "SELECT id_unidad, numero, nombre, capacidad FROM UnidadesGrupo WHERE id_grupo=?",
+                    (id_origen,)).fetchall():
+                unidad = conn.execute("INSERT INTO UnidadesGrupo (id_grupo, numero, nombre, capacidad) VALUES (?, ?, ?, ?)",
+                                      (nuevo, numero, nombre, capacidad)).lastrowid
                 for id_act, orden, actividad, horas in conn.execute(
                         "SELECT id_actividad, orden, actividad, horas FROM PlanActividades "
                         "WHERE id_unidad=? ORDER BY orden, id_actividad", (id_unidad,)).fetchall():
                     conn.execute("INSERT INTO PlanActividades (id_unidad, orden, actividad, horas, fecha) "
                                  "VALUES (?, ?, ?, ?, ?)", (unidad, orden, actividad, horas, fechas.get(id_act)))
-                conn.execute('''INSERT INTO Evaluaciones (id_unidad, orden, nombre, puntos)
-                                SELECT ?, orden, nombre, puntos FROM Evaluaciones
+                conn.execute('''INSERT INTO Evaluaciones (id_unidad, orden, nombre, puntos, instrumento)
+                                SELECT ?, orden, nombre, puntos, instrumento FROM Evaluaciones
                                 WHERE id_unidad=? ORDER BY orden, id_evaluacion''', (unidad, id_unidad))
         return nuevo
     finally:
@@ -2129,6 +2138,38 @@ def guardar_evaluacion(id_unidad, nombre, puntos, id_evaluacion=None):
         conn.close()
 
 
+def obtener_proyecto(id_grupo):
+    """Lo que el proyecto de evaluación agrega: ({id_unidad: capacidad}, {id_evaluacion: (instrumento, fecha)})."""
+    conn = obtener_conexion()
+    capacidades = dict(conn.execute("SELECT id_unidad, capacidad FROM UnidadesGrupo WHERE id_grupo=?", (id_grupo,)))
+    evaluaciones = {i: (instrumento, fecha) for i, instrumento, fecha in conn.execute(
+        """SELECT e.id_evaluacion, e.instrumento, e.fecha FROM Evaluaciones e
+           JOIN UnidadesGrupo u ON e.id_unidad = u.id_unidad WHERE u.id_grupo=?""", (id_grupo,))}
+    conn.close()
+    return capacidades, evaluaciones
+
+
+def guardar_capacidad(id_unidad, capacidad):
+    """Elemento de competencia o capacidades que evalúa la unidad."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            conn.execute("UPDATE UnidadesGrupo SET capacidad=? WHERE id_unidad=?", (capacidad or None, id_unidad))
+    finally:
+        conn.close()
+
+
+def guardar_instrumento(id_evaluacion, instrumento, fecha):
+    """Con qué instrumento y qué día ('AAAA-MM-DD' o None) se aplica una evaluación."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            conn.execute("UPDATE Evaluaciones SET instrumento=?, fecha=? WHERE id_evaluacion=?",
+                         (instrumento or None, fecha or None, id_evaluacion))
+    finally:
+        conn.close()
+
+
 def eliminar_evaluacion(id_evaluacion):
     """Elimina la evaluación y sus notas."""
     conn = obtener_conexion()
@@ -2227,13 +2268,17 @@ def obtener_datos_cuaderno(id_grupo):
     datos["sesiones"] = sorted(sesiones.values(), key=lambda s: s["fecha"])
     conn.close()
 
-    unidades = {id_u: {"numero": num, "nombre": nombre, "actividades": [], "evaluaciones": []}
+    capacidades, instrumentos = obtener_proyecto(id_grupo)
+    unidades = {id_u: {"numero": num, "nombre": nombre, "capacidad": capacidades.get(id_u), "actividades": [],
+                       "evaluaciones": []}
                 for id_u, num, nombre in obtener_unidades(id_grupo)}
     for _, id_u, _, actividad, horas, fecha, impartida, incid, estrat in obtener_plan(id_grupo):
         unidades[id_u]["actividades"].append({"actividad": actividad, "horas": horas, "fecha": _fecha(fecha),
                                               "impartida": impartida, "incidencias": incid, "estrategia": estrat})
     for id_ev, id_u, _, nombre, puntos in obtener_evaluaciones(id_grupo):
-        unidades[id_u]["evaluaciones"].append({"id": id_ev, "nombre": nombre, "puntos": puntos})
+        unidades[id_u]["evaluaciones"].append({"id": id_ev, "nombre": nombre, "puntos": puntos,
+                                               "instrumento": instrumentos[id_ev][0],
+                                               "fecha": _fecha(instrumentos[id_ev][1])})
     datos["unidades"] = sorted(unidades.values(), key=lambda u: u["numero"])
     datos["notas"] = obtener_calificaciones(id_grupo)
     datos["textos_repetidos"] = _textos_repetidos(id_grupo)

@@ -5,12 +5,13 @@ Pestaña Cuaderno Docente (INATEC) y la base que comparte con Calificaciones (vi
   (p. ej. CI Nicaragua), revisión de faltantes y generación del Excel oficial.
 """
 import re
+import textwrap
 import tkinter as tk
 from datetime import date
 from tkinter import ttk, messagebox
 
 import database
-from cuaderno import fechas, generador, minimos
+from cuaderno import fechas, generador, minimos, proyecto
 from views import tema, ui
 from views.indicadores import indicador
 from views.permisos import tiene_permiso, verificar_permiso
@@ -126,8 +127,10 @@ class CuadernoTab(_BaseGrupoTab):
     """Pasos a la izquierda, cada uno con lo que le falta; a la derecha, el paso elegido."""
     solo_cuaderno = True
 
-    PASOS = [("datos", "Datos generales"), ("plan", "Plan calendario"), ("informe", "Informe Memoria"),
-             ("valoracion", "Valoración del curso"), ("revisar", "Revisar y generar")]
+    PASOS = [("datos", "Datos generales"), ("plan", "Plan calendario"),
+             ("proyecto", "Proyecto de evaluación"),  # Solo si el grupo lo lleva
+             ("informe", "Informe Memoria"), ("valoracion", "Valoración del curso"),
+             ("revisar", "Revisar y generar")]
     SECCIONES_DATOS = [  # título, [(clave, etiqueta, tipo, ayuda)]; * = obligatorio para generar
         ("Curso", [
             ("centro_tecnologico", "Centro tecnológico *", "texto", ""),
@@ -146,6 +149,12 @@ class CuadernoTab(_BaseGrupoTab):
         ("Lugar", [
             ("lugar_realizacion", "Lugar de realización", "texto", ""),
             ("aula", "Aula", "texto", "")]),
+    ]
+    OPCIONES = [  # Qué hojas lleva el Excel de este grupo: (clave, texto, explicación)
+        ("con_asistencia", "Incluir la hoja de asistencia",
+         "Quítela si en su centro la asistencia se entrega en un documento aparte."),
+        ("con_proyecto", "Incluir el proyecto de evaluación por unidad",
+         "Agrega un paso para indicar qué evalúa cada unidad, con qué instrumento y cuándo."),
     ]
     CONCLUSIONES = [
         ("concl_programacion", "1. Cumplimiento de la programación"),
@@ -185,12 +194,13 @@ class CuadernoTab(_BaseGrupoTab):
         self.paginas = {k: tk.Frame(derecha, bg="white") for k, _ in self.PASOS}
         self._build_datos(self.paginas["datos"])
         self._build_plan(self.paginas["plan"])
+        self._build_proyecto(self.paginas["proyecto"])
         self._build_informe(self.paginas["informe"])
         self._build_valoracion(self.paginas["valoracion"])
         self.revision = ui.desplazable(self.paginas["revisar"])
         for var in [v for v, _ in self._vars_datos.values()] + [
-                *self._vars_dias.values(), *self._vars_val.values(), self.var_puntaje, self.var_fecha_informe,
-                self.var_fecha_val]:
+                *self._vars_dias.values(), *self._vars_opciones.values(), *self._vars_val.values(),
+                self.var_puntaje, self.var_fecha_informe, self.var_fecha_val]:
             var.trace_add("write", self._cambio_formulario)
         self.refrescar()
 
@@ -201,6 +211,16 @@ class CuadernoTab(_BaseGrupoTab):
         super().destroy()
 
     # --- pasos ---
+    def pasos(self):
+        """Los pasos de este grupo: el del proyecto de evaluación, solo si lo lleva."""
+        return [k for k, _ in self.PASOS if k != "proyecto" or (self._datos and self._datos.get("con_proyecto"))]
+
+    def _acomodar_menu(self):
+        for f, *_ in self._menu.values():
+            f.pack_forget()
+        for k in self.pasos():
+            self._menu[k][0].pack(fill="x", pady=1)
+
     def _build_menu(self):
         menu = tk.Frame(self.cuerpo, bg="white", width=tema.px(236))
         menu.pack(side="left", fill="y", padx=(16, 0), pady=(0, 16))
@@ -250,13 +270,13 @@ class CuadernoTab(_BaseGrupoTab):
         self._pintar_pie()
 
     def _siguiente(self):
-        claves = [k for k, _ in self.PASOS]
+        claves = self.pasos()
         self.ir(claves[min(claves.index(self.paso) + 1, len(claves) - 1)])
 
     def _poner_estado(self, paso, texto, color, completo=False):
         _, num, _, _, estado = self._menu[paso]
         estado.config(text=texto, fg=color)
-        i = [k for k, _ in self.PASOS].index(paso) + 1
+        i = self.pasos().index(paso) + 1
         num.config(text="✔" if completo else str(i), bg=tema.EXITO if completo else "#e8edf1",
                    fg="white" if completo else tema.GRIS)
 
@@ -264,6 +284,7 @@ class CuadernoTab(_BaseGrupoTab):
         """Vuelve a leer lo guardado y pone en cada paso lo que falta."""
         d = self._datos = database.obtener_datos_cuaderno(self.id_grupo())
         self._pendientes = generador.pendientes(d)
+        self._acomodar_menu()
         faltan = [p for p in self._pendientes if p["obligatorio"]]
 
         n = sum(1 for p in faltan if p["paso"] == "datos")
@@ -287,6 +308,14 @@ class CuadernoTab(_BaseGrupoTab):
             completo = all(a.get("impartida") is not None for a in acts)
             self._poner_estado("plan", "Completo" if completo else "Al día", tema.EXITO, completo)
 
+        if d.get("con_proyecto"):
+            evs = [ev for u in d["unidades"] for ev in u["evaluaciones"]]
+            listas = sum(1 for ev in evs if ev["instrumento"] and ev["fecha"])
+            completo = bool(evs) and not any(p["paso"] == "proyecto" for p in self._pendientes)
+            self._poner_estado("proyecto", "Completo" if completo else f"{listas} de {len(evs)} evaluaciones listas" if evs
+                               else "Sin evaluaciones", tema.EXITO if completo else tema.GRIS, completo)
+            self._cargar_proyecto()
+
         textos = [(d.get(c) or "").strip() for c, _ in self.CONCLUSIONES]
         listos = sum(1 for t in textos if t and not CORCHETES.search(t))
         self._poner_estado("informe", "Completo" if listos == len(textos) else f"{listos} de {len(textos)} textos listos",
@@ -297,8 +326,8 @@ class CuadernoTab(_BaseGrupoTab):
                            tema.EXITO if dadas == len(claves) else tema.GRIS, dadas == len(claves))
         avisos = len(self._pendientes) - len(faltan)
         self._poner_estado("revisar", _n(len(faltan), "obligatorio pendiente", "obligatorios pendientes") if faltan else
-                           f"Se puede generar · {_n(avisos, 'aviso', 'avisos')}" if avisos else "Listo para generar",
-                           tema.PELIGRO if faltan else tema.AVISO if avisos else tema.EXITO, not self._pendientes)
+                           "Ya se puede generar" if avisos else "Listo para generar",
+                           tema.PELIGRO if faltan else tema.EXITO, not self._pendientes)
         if self.paso == "revisar":
             self._revisar()
 
@@ -307,6 +336,7 @@ class CuadernoTab(_BaseGrupoTab):
         """Lo que hay escrito en los pasos con formulario."""
         v = {k: var.get().strip() for k, (var, _) in self._vars_datos.items()}
         v.update({f"dia {d}": bool(var.get()) for d, var in self._vars_dias.items()})
+        v.update({k: bool(var.get()) for k, var in self._vars_opciones.items()})
         informe = {k: t.get("1.0", tk.END).strip() for k, t in self._txt_concl.items()}
         informe.update({k: var.get() for k, var in self._vars_val.items()})
         informe.update(puntaje=self.var_puntaje.get(), f1=self.var_fecha_informe.get().strip(),
@@ -330,6 +360,7 @@ class CuadernoTab(_BaseGrupoTab):
             lbl.config(text="Falta" if falta else ayuda, fg=tema.PELIGRO if falta else tema.GRIS)
             self._marcar_campo(clave, False)
         self._contar_clases()
+        self._sugerir_proyecto()
         for clave, t in self._txt_concl.items():
             self._pintar_texto(clave, t)
         for pintar in self._pintar_botones:
@@ -440,6 +471,31 @@ class CuadernoTab(_BaseGrupoTab):
                 self.lbl_clases = ui.ayuda(form, "")
                 self.lbl_clases.pack(fill="x", pady=(2, 0))
 
+        self._build_opciones(form)
+
+    def _build_opciones(self, form):
+        ui.etiqueta(form, "Qué lleva el Excel de este grupo", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(18, 0))
+        ui.ayuda(form, "Opcional. Solo cambia este grupo.").pack(fill="x", pady=(0, 6))
+        self._vars_opciones, self._notas_opciones = {}, {}
+        for clave, texto, ayuda in self.OPCIONES:
+            self._vars_opciones[clave] = tk.BooleanVar(self)
+            ui.casilla(form, texto, self._vars_opciones[clave]).pack(anchor="w")
+            nota = self._notas_opciones[clave] = ui.ayuda(form, ayuda)
+            nota.pack(fill="x", padx=(28, 0), pady=(0, 8))
+            ajustar(nota)
+
+    def _sugerir_proyecto(self):
+        """En los cursos largos lo recuerda junto a la casilla; nunca lo activa ni lo exige."""
+        try:
+            horas = numero(self._vars_datos["carga_horaria"][0].get()) or 0
+        except ValueError:
+            horas = 0
+        nota = dict((k, a) for k, _, a in self.OPCIONES)["con_proyecto"]
+        sugerir = horas > proyecto.HORAS_SUGERIDO and not self._vars_opciones["con_proyecto"].get()
+        if sugerir:
+            nota += f" Algunos centros lo piden en cursos de más de {proyecto.HORAS_SUGERIDO} horas."
+        self._notas_opciones["con_proyecto"].config(text=nota)
+
     def _marcar_campo(self, clave, mal):
         w = self._campos_datos[clave]
         if not isinstance(w, ttk.Combobox):
@@ -495,6 +551,7 @@ class CuadernoTab(_BaseGrupoTab):
         if en_uso:
             return self._error_datos("codigo_grupo", f"El código {datos['codigo_grupo']} ya lo usa otro grupo: {en_uso}")
         datos["dias_clase"] = ",".join(d for d, v in self._vars_dias.items() if v.get())
+        datos.update({k: int(v.get()) for k, v in self._vars_opciones.items()})
         database.guardar_cuaderno(id_g, datos, self.usuario_id)
         self._guardado("datos")
         return True
@@ -653,6 +710,85 @@ class CuadernoTab(_BaseGrupoTab):
             database.eliminar_actividad(int(sel[0][1:]))
             self._cargar_plan()
 
+    # --- Proyecto de evaluación ---
+    def _build_proyecto(self, pagina):
+        cab = tk.Frame(pagina, bg="white", padx=16)
+        cab.pack(fill="x", pady=(0, 10))
+        self.btn_proyecto = ui.Boton(cab, "Editar", self._editar_proyecto)
+        if self._edita:
+            self.btn_proyecto.pack(side="right", padx=(8, 0))
+            ui.Boton(cab, "Ir a Calificaciones", lambda: self.corregir("calificaciones")).pack(side="right", padx=(12, 0))
+        textos = tk.Frame(cab, bg="white")
+        textos.pack(side="left", fill="x", expand=True)
+        self._titulo(textos, "Proyecto de evaluación", "Sale una hoja por unidad. Doble clic en una unidad o evaluación para "
+                     "completarla. Las evaluaciones y sus puntos se crean en Calificaciones.")
+        for lbl in textos.winfo_children():
+            lbl.config(width=1)  # Sin esto el texto y el ancho de la página se empujan uno al otro sin fin
+        marco = tk.Frame(pagina, bg="white")
+        marco.pack(expand=True, fill="both", padx=16)
+        cols = ("instrumento", "fecha", "puntos")
+        self.tree_proyecto = ttk.Treeview(marco, columns=cols, show="tree headings", selectmode="browse")
+        sb = ttk.Scrollbar(marco, orient="vertical", command=self.tree_proyecto.yview)
+        self.tree_proyecto.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.tree_proyecto.heading("#0", text="Unidad / Evaluación", anchor="w")
+        self.tree_proyecto.column("#0", width=tema.px(400), minwidth=tema.px(220))
+        for col, t, w, lado in (("instrumento", "Instrumento", 170, "w"), ("fecha", "Fecha", 110, "w"),
+                                ("puntos", "Puntos", 70, "center")):
+            self.tree_proyecto.heading(col, text=t, anchor=lado)
+            self.tree_proyecto.column(col, width=tema.px(w), minwidth=tema.px(w), anchor=lado, stretch=col == "instrumento")
+        self.tree_proyecto.tag_configure("unidad", background="#eef1f4", font=(tema.FUENTE, 10, "bold"))
+        self.tree_proyecto.tag_configure("capacidad", foreground=tema.GRIS)
+        self.tree_proyecto.tag_configure("falta", foreground=tema.AVISO)
+        self.tree_proyecto.pack(side="left", expand=True, fill="both")
+        self.tree_proyecto.bind("<Double-1>", lambda e: (self._editar_proyecto(), "break")[1])
+        self.tree_proyecto.bind("<<TreeviewSelect>>",
+                                lambda e: self.btn_proyecto.habilitar(bool(self.tree_proyecto.selection())))
+
+    def _cargar_proyecto(self):
+        t = self.tree_proyecto
+        elegido, arriba = t.selection(), t.yview()[0]
+        t.delete(*t.get_children())
+        capacidades, _ = database.obtener_proyecto(self.id_grupo())
+        ids = {num: i for i, num, _ in database.obtener_unidades(self.id_grupo())}
+        for u in self._datos["unidades"]:
+            id_u, capacidad = ids[u["numero"]], capacidades.get(ids[u["numero"]])
+            nodo = t.insert("", "end", iid=f"u{id_u}", open=True, tags=("unidad",),
+                            text=f"Unidad {generador.romano(u['numero'])}: {u['nombre']}",
+                            values=("", "", f"{sum(ev['puntos'] for ev in u['evaluaciones']):g}"))
+            t.insert(nodo, "end", iid=f"c{id_u}", tags=("capacidad",) if capacidad else ("falta",),
+                     text="Evalúa: " + textwrap.shorten(capacidad, 48, placeholder="…") if capacidad else "Falta qué capacidades evalúa")
+            for ev in u["evaluaciones"]:
+                t.insert(nodo, "end", iid=f"e{ev['id']}", text=ev["nombre"], values=(
+                    ev["instrumento"] or "—", ui.fecha_corta(ev["fecha"].isoformat()) if ev["fecha"] else "—",
+                    f"{ev['puntos']:g}"), tags=() if ev["instrumento"] and ev["fecha"] else ("falta",))
+        t.selection_set([i for i in elegido if t.exists(i)])
+        t.yview_moveto(arriba)
+        self.btn_proyecto.habilitar(bool(t.selection()))
+
+    def _editar_proyecto(self):
+        sel = self.tree_proyecto.selection()
+        if not sel or not self._puede_editar():
+            return
+        tipo, ident = sel[0][0], int(sel[0][1:])
+        capacidades, evaluaciones = database.obtener_proyecto(self.id_grupo())
+        if tipo == "e":
+            instrumento, fecha = evaluaciones[ident]
+            nombre = next(e[3] for e in database.obtener_evaluaciones(self.id_grupo()) if e[0] == ident)
+            d = pedir(self, "Evaluación", [
+                ("nombre", "Actividad a evaluar", "fijo", nombre, None),
+                ("instrumento", "Instrumento de evaluación", "combo", instrumento or "", proyecto.INSTRUMENTOS),
+                ("fecha", "Fecha de evaluación", "fecha", fecha or "", "AAAA-MM-DD")])
+            if d:
+                database.guardar_instrumento(ident, d["instrumento"], d["fecha"])
+        else:
+            d = pedir(self, "Qué evalúa la unidad", [
+                ("capacidad", "Elemento de competencia o capacidades a evaluar", "area", capacidades.get(ident) or "", None)])
+            if d:
+                database.guardar_capacidad(ident, d["capacidad"])
+        if d:
+            self._actualizar_pasos()
+
     # --- Informe Memoria ---
     def _build_informe(self, pagina):
         form = tk.Frame(ui.desplazable(pagina), bg="white", padx=16, pady=2)
@@ -792,8 +928,10 @@ class CuadernoTab(_BaseGrupoTab):
             color, fondo, titulo = tema.PELIGRO, "#fdecea", "Todavía no se puede generar"
             texto = f"Complete {_n(len(faltan), 'punto obligatorio', 'puntos obligatorios')} de la lista de abajo."
         elif avisos:
-            color, fondo, titulo = tema.AVISO, "#fdf3e1", "Se puede generar"
-            texto = f"Antes conviene revisar {_n(len(avisos), 'punto', 'puntos')} de la lista de abajo."
+            color, fondo, titulo = tema.EXITO, "#e8f5ec", "Ya se puede generar"
+            texto = "No falta nada obligatorio. " + (
+                "Hay 1 punto recomendado: puede completarlo" if len(avisos) == 1 else
+                f"Hay {len(avisos)} puntos recomendados: puede completarlos") + " ahora o generar así."
         else:
             color, fondo, titulo = tema.EXITO, "#e8f5ec", "Todo listo"
             texto = "El cuaderno está completo."
@@ -812,6 +950,7 @@ class CuadernoTab(_BaseGrupoTab):
         lbl.pack(fill="x")
         ajustar(lbl)
 
+        self._que_lleva(hoja, d)
         r = generador.resumen(d)
         cab = tk.Frame(hoja, bg="white")
         cab.pack(fill="x", pady=(18, 8))
@@ -830,11 +969,26 @@ class CuadernoTab(_BaseGrupoTab):
             ajustar(lbl)
 
         for titulo, grupo, simbolo, tono in (("Obligatorio para generar", faltan, "✖", tema.PELIGRO),
-                                             ("Conviene revisar", avisos, "⚠", tema.AVISO)):
+                                             ("Recomendado", avisos, "○", tema.AVISO)):
             if grupo:
-                ui.etiqueta(hoja, titulo, font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(20, 4))
+                ui.etiqueta(hoja, titulo, font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(20, 0))
+                ui.ayuda(hoja, "Sin esto no se puede generar el Excel." if grupo is faltan else
+                         "Puede generar el Excel sin esto: esas partes saldrán en blanco o con lo que haya hoy."
+                         ).pack(fill="x", pady=(0, 4))
             for p in grupo:
                 self._pendiente(hoja, p, simbolo, tono)
+
+    def _que_lleva(self, parent, d):
+        """Las hojas opcionales de este grupo y dónde se cambian."""
+        f = tk.Frame(parent, bg="white")
+        f.pack(fill="x", pady=(12, 0))
+        ui.Boton(f, "Cambiar", lambda: self.ir("datos"), padx=10, pady=4).pack(side="right", padx=(12, 0))
+        lbl = ui.ayuda(f, "El Excel lleva: portada, plan, " + ("asistencia, " if generador.con_asistencia(d) else "")
+                       + ("proyecto de evaluación, " if d.get("con_proyecto") else "")
+                       + "calificaciones, informe y valoración."
+                       + ("" if generador.con_asistencia(d) else " La asistencia va aparte."))
+        lbl.pack(side="left", fill="x", expand=True)
+        ajustar(lbl)
 
     def _pendiente(self, parent, p, simbolo, color):
         f = tk.Frame(parent, bg="white", pady=5)
@@ -880,8 +1034,9 @@ class CuadernoTab(_BaseGrupoTab):
                                  "\n".join("•  " + p["texto"] for p in faltan))
             return
         n = len(self._pendientes)
-        if n and not messagebox.askyesno("Puntos por revisar", f"Queda{'n' if n > 1 else ''} {_n(n, 'punto')} por revisar.\n\n"
-                                         "¿Desea generar el cuaderno de todas formas?"):
+        if n and not messagebox.askyesno("Puntos recomendados", f"Queda{'n' if n > 1 else ''} "
+                                         f"{_n(n, 'punto recomendado', 'puntos recomendados')} sin completar. No son "
+                                         "obligatorios.\n\n¿Desea generar el cuaderno así?"):
             return
         datos = self._datos
         ui.guardar_excel("Cuaderno Docente", datos.get("temporada") or datos.get("codigo_grupo"),
@@ -909,6 +1064,8 @@ class CuadernoTab(_BaseGrupoTab):
         dias = (datos.get("dias_clase") or "").split(",")
         for dia, v in self._vars_dias.items():
             v.set(dia in dias)
+        for clave, v in self._vars_opciones.items():
+            v.set(bool(datos.get(clave)))
         self.var_fecha_informe.set(datos.get("fecha_informe") or "")
         self.var_fecha_val.set(datos.get("fecha_valoracion") or "")
         for clave, t in self._txt_concl.items():

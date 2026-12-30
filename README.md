@@ -158,6 +158,15 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
 5. En **Revisar y generar** se listan los datos faltantes; luego **Generar** crea el `.xlsx` a partir de
    `plantillas/cuaderno_docente_inatec.xlsx` (formato oficial, sin datos personales).
 
+**Opcional en cada grupo** (al final de *Datos generales*; sin tocarlo, todo queda como siempre):
+
+* **Hoja de asistencia:** viene incluida; se puede quitar si el centro la recibe en un documento aparte. Los promedios de
+  asistencia siguen saliendo en el informe y la valoración si pasó lista en SPAE.
+* **Proyecto de evaluación:** viene apagado. Agrega una hoja por unidad con las capacidades a evaluar, el instrumento, la
+  fecha y los puntos de cada evaluación.
+
+La revisión separa lo **obligatorio** (sin eso no se genera) de lo **recomendado** (se puede generar igual).
+
 El diseño (letra, fechas, anchos, colores de aprobado y ajuste a página legal) se aplica en `cuaderno/estilo.py`, sin
 cambiar los textos ni las secciones del formato oficial.
 
