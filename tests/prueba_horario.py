@@ -3,6 +3,7 @@ Recorre el horario de la escuela con datos ficticios, dentro de SPAE. Usa una ba
 
     python3 tests/prueba_horario.py [carpeta para capturas]
 """
+import copy
 import faulthandler
 import os
 import sys
@@ -150,6 +151,19 @@ p._clic(NS(x=p.x0 + 5, y=p.h * 2.5))
 check("clic en la clase la quita y la pone", D.carga(app.d)[3] == 22)
 p._clic(NS(x=p.x0 + 5, y=p.h * 2.5))
 
+check("sin docente guía, su columna no existe", app.d["guias"] == {} and p.g0 == p.x0)
+p.con_guia.set(True)
+p._con_guia()
+p.tabla.elegir(ids["Ana Uno"])
+p._clic(NS(x=p.g0 + 5, y=p.h * .5))
+p._clic(NS(x=p.g0 + 5, y=p.h * 1.5))
+check("un docente guía una sola sección", app.d["guias"] == {"1B": ids["Ana Uno"]} and D.carga(app.d) == {1: 30, 2: 30, 3: 30}, app.d["guias"])
+app.ir("docentes")
+app.pagina.con_ins.set(True)
+app.pagina._inspectoria()
+raiz.update()
+check("inspectoría agrega su columna", len(app.pagina.tabla.tree["columns"]) == 4)
+
 print("5. Horario")
 app.ir("horario")
 p = app.pagina
@@ -211,10 +225,31 @@ app.pagina.soltar()
 app.pagina.modo.set("Docente")
 app.pagina.llenar(3)
 foto("ho-docente")
+app.ir("cargas")
+raiz.update()
+p = app.pagina
+p.sx.tk.call(p.sx["command"], "moveto", 1)
+raiz.update()
+antes = copy.deepcopy(app.d)
+p.tabla.elegir(20)
+p._clic(NS(x=p.c.winfo_width() - 12, y=p.h * .5))
+check("la última asignatura se alcanza aunque la ventana sea angosta", app.d["da"]["1A|9"] == 20 and p.cab_c.xview() == p.c.xview(),
+      (app.d["da"]["1A|9"], p.c.xview()))
+foto("ho-cargas-derecha")
+app.d.update(da=antes["da"], horario=antes["horario"])  # Al cambiar de docente, la clase sale del horario
+app.cambio()
 for k in ("escuela", "asignaturas", "docentes", "cargas"):
     app.ir(k)
     raiz.update()
     foto("ho-" + k)
+app.otro_turno()
+raiz.update()
+check("crea el otro turno con las horas corridas", app.paso == "escuela" and app.d["turno"] == "Vespertino"
+      and D.horas(app.d, 0)[0] == ("12:30", "13:15"))
+check("los dos turnos se distinguen en la lista", app.combo["values"][:2] == ("Ejemplo · Vespertino", "Ejemplo · Matutino"), app.combo["values"])
+foto("ho-turno")
+ERRORES[:] = [e for e in ERRORES if e[0] != "askyesno"]
+app.eliminar()
 respuestas.append({"nombre": "II semestre"})
 app.copiar()
 check("copia para otro semestre", (app.d["nombre"], app.d["da"], len(app.d["docentes"]), app.paso) == ("II semestre", {}, 20, "docentes"))
@@ -235,7 +270,7 @@ check("el docente lo ve en su menú", visible())
 spae.switch_tab("horario")
 app = spae.content_area.winfo_children()[0]
 raiz.update()
-app.combo.current(nombres.index("Ejemplo"))
+app.combo.current(nombres.index("Ejemplo · Matutino"))
 app._elegido()
 raiz.update()
 p = app.pagina

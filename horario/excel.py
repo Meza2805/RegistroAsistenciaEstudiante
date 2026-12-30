@@ -104,8 +104,8 @@ def _columnas(d):
     return salida
 
 
-def _cuadro(d, h, st, f, titulo, nota, clases, abajo):
-    """Un horario semanal desde la fila f. abajo(clase): segunda línea de la celda. Devuelve la siguiente fila libre."""
+def _cuadro(d, h, st, f, titulo, nota, clases, abajo, guia):
+    """Un horario semanal desde la fila f. abajo(clase): segunda línea de la celda. guia: la de la hora del docente guía, o None. Devuelve la siguiente fila libre."""
     cols, asig = _columnas(d), D.por_id(d["asignaturas"])
     orden = {a["id"]: i for i, a in enumerate(d["asignaturas"])}
     h.unir(f, 1, f, len(cols), d["escuela"] or d["nombre"], st(10, color=GRIS))
@@ -125,7 +125,8 @@ def _cuadro(d, h, st, f, titulo, nota, clases, abajo):
                 h.poner(f + 4 + i, c, None, libre)
                 continue
             ini, fin, tipo = jornada[i]
-            h.poner(f + 4 + i, c, f"{ini} - {fin}" if dia is None else None if tipo == D.CLASE else tipo,
+            h.poner(f + 4 + i, c, f"{ini} - {fin}" if dia is None else None if tipo == D.CLASE else
+                    f"{tipo}\n{guia}" if guia and D.la_da_el_guia(d, tipo) else tipo,
                     hora if dia is None else libre if tipo == D.CLASE else otra)
             if tipo == D.CLASE:
                 fila_de.append(f + 4 + i)
@@ -146,10 +147,10 @@ def _cuadro(d, h, st, f, titulo, nota, clases, abajo):
 
 def _pagina_por(d, st, grupos, abajo, color, activa):
     h, f = _Hoja(), 1
-    for titulo, nota, clases in grupos:
+    for titulo, nota, clases, guia in grupos:
         if f > 1:
             h.saltos.append(f - 1)
-        f = _cuadro(d, h, st, f, titulo, nota, clases, abajo)
+        f = _cuadro(d, h, st, f, titulo, nota, clases, abajo, guia)
     return h.xml([13 if dia is None else 23 for dia, _ in _columnas(d)], color, activa)
 
 
@@ -158,7 +159,7 @@ def _general(d, st):
     h, asig, nom = _Hoja(), D.por_id(d["asignaturas"]), D.por_id(d["docentes"])
     orden = {a["id"]: i for i, a in enumerate(d["asignaturas"])}
     secs = d["secciones"]
-    h.unir(1, 1, 1, len(secs) + 2, f"{d['escuela'] or 'Horario general'} · {d['nombre']}", st(14, True, AZUL, h="left"))
+    h.unir(1, 1, 1, len(secs) + 2, f"{d['escuela'] or 'Horario general'} · {D.titulo(d)}", st(14, True, AZUL, h="left"))
     h.altos[1] = 26
     cab, hora = st(9, True, "FFFFFF", AZUL, True), st(8, color=GRIS, fondo="F1F3F5", borde=True)
     for c, t in enumerate(["Día", "Hora"] + secs, 1):
@@ -169,7 +170,12 @@ def _general(d, st):
         jornada, b, inicio = D.filas_del_dia(d, dia), 0, f
         for ini, fin, tipo in jornada:
             h.poner(f, 2, f"{ini} - {fin}", hora)
-            if tipo != D.CLASE:
+            if D.la_da_el_guia(d, tipo):
+                h.altos[f] = 27
+                for c, s in enumerate(secs, 3):
+                    h.poner(f, c, f"{tipo}\n{nom[d['guias'][s]]['nombre']}" if s in d["guias"] else tipo,
+                            st(7, color=GRIS, fondo="F1F3F5", borde=True))
+            elif tipo != D.CLASE:
                 h.unir(f, 3, f, len(secs) + 2, tipo, st(8, color=GRIS, fondo="F1F3F5", borde=True))
             else:
                 h.altos[f] = 27
@@ -190,15 +196,19 @@ def generar(d, ruta):
     choques = D.choques(d)
     if choques:
         raise ValueError("El horario tiene choques: " + choques[0])
-    st, nom, n = _Estilos(), D.por_id(d["docentes"]), D.carga(d)
+    st, nom, n, ins = _Estilos(), D.por_id(d["docentes"]), D.carga(d), D.inspectoria(d)
+    guia_de = {doc: s for s, doc in d["guias"].items()}
     por = {}
     for x in d["horario"]:
         por.setdefault(("s", x["sec"]), []).append(x)
         por.setdefault(("d", x["doc"]), []).append(x)
     docentes = sorted((x for x in d["docentes"] if ("d", x["id"]) in por), key=lambda x: x["nombre"].lower())
-    hojas = [("Por sección", _pagina_por(d, st, [(f"Sección {s}", d["nombre"], por.get(("s", s), [])) for s in d["secciones"]],
+    hojas = [("Por sección", _pagina_por(d, st, [(f"Sección {s}", D.titulo(d), por.get(("s", s), []),
+                                                   nom[d["guias"][s]]["nombre"] if s in d["guias"] else None) for s in d["secciones"]],
                                          lambda x: nom[x["doc"]]["nombre"], AZUL, True)),
-             ("Por docente", _pagina_por(d, st, [(x["nombre"], f"{d['nombre']} · {n[x['id']]} bloques por semana", por["d", x["id"]])
+             ("Por docente", _pagina_por(d, st, [(x["nombre"], f"{D.titulo(d)} · {n[x['id']]} bloques por semana"
+                                                  + (f" y {ins[x['id']]} de inspectoría" if ins[x["id"]] else ""), por["d", x["id"]],
+                                                  f"Sección {guia_de[x['id']]}" if x["id"] in guia_de else None)
                                                  for x in docentes], lambda x: f"Sección {x['sec']}", "1E8449", False)),
              ("General", _general(d, st))]
     ns_r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

@@ -1,2 +1,2 @@
 """Versión que ve el docente. Al publicar una nueva, cámbiela aquí y ejecute empaquetar/construir.py."""
-VERSION = "1.5.0"
+VERSION = "1.6.0"

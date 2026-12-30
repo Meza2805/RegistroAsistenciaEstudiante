@@ -2582,14 +2582,15 @@ def guardar_horario(datos, id_usuario, id_horario=None):
     """Crea el horario, o actualiza el indicado. Devuelve su id."""
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     texto = json.dumps(datos, ensure_ascii=False)
+    nombre = datos["nombre"] + (f" · {datos['turno']}" if datos.get("turno") else "")
     conn = obtener_conexion()
     try:
         if id_horario is None:
             id_horario = conn.execute("INSERT INTO Horarios (nombre, datos, usuario_modifica, fecha_modificacion) VALUES (?, ?, ?, ?)",
-                                      (datos["nombre"], texto, id_usuario, ahora)).lastrowid
+                                      (nombre, texto, id_usuario, ahora)).lastrowid
         else:
             conn.execute("UPDATE Horarios SET nombre=?, datos=?, usuario_modifica=?, fecha_modificacion=? WHERE id_horario=?",
-                         (datos["nombre"], texto, id_usuario, ahora, id_horario))
+                         (nombre, texto, id_usuario, ahora, id_horario))
         conn.commit()
     finally:
         conn.close()

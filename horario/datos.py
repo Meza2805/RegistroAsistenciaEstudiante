@@ -9,6 +9,10 @@ Los datos de un horario: un diccionario que se guarda como texto JSON en la base
     docentes:    [{id, nombre, maximo, no: [[día, bloque]]}]
     da:          {"1A|3": id_docente}
     horario:     [{sec, asig, doc, dia, ini, largo, fija}]
+Opcionales (EXTRAS):
+    turno:       "" o uno de TURNOS; cada turno es un horario aparte
+    con_guia, guias:  {"1A": id_docente}, quien da Habilidades para la Vida en cada sección
+    con_inspectoria:  lo que a un docente le falta para su máximo se cuenta como inspectoría
 """
 import copy
 import json
@@ -22,6 +26,8 @@ DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"]
 GRADOS, LETRAS = "123456", "ABCDE"
 MODOS = {SEGUIDOS: "90 min seguidos", PARTIBLE: "90 min, se puede partir", SENCILLA: "Siempre 45 min"}
 MAXIMO = 30
+TURNOS = {"Matutino": 7 * 60 + 15, "Vespertino": 12 * 60 + 30}  # A qué hora empieza cada uno, si no se ha escrito
+EXTRAS = {"turno": "", "con_guia": False, "guias": {}, "con_inspectoria": False}
 
 
 # ---------------------------------------------------------------------------
@@ -35,9 +41,20 @@ def leer(ruta):
             d = json.load(f)
         except ValueError as e:
             raise ValueError("El archivo está dañado o no es un horario.") from e
-    if not isinstance(d, dict) or not set(nuevo("")) <= set(d):
+    if not isinstance(d, dict) or not set(nuevo("")) - set(EXTRAS) <= set(d):
         raise ValueError("El archivo no es un horario de SPAE.")
+    return completar(d)
+
+
+def completar(d):
+    """Pone lo opcional que falte en un horario guardado con una versión anterior."""
+    for k, v in EXTRAS.items():
+        d.setdefault(k, copy.deepcopy(v))
     return d
+
+
+def titulo(d):
+    return d["nombre"] + (f" · {d['turno']}" if d["turno"] else "")
 
 
 def exportar(d, ruta):
@@ -57,22 +74,37 @@ def nuevo(nombre):
     corta = [["7:15", "8:00", "Habilidades para la Vida"], ["8:00", "8:35", CLASE], ["8:35", "9:10", CLASE],
              ["9:10", "9:45", CLASE], ["9:45", "10:20", "Receso"], ["10:20", "10:55", CLASE], ["10:55", "11:30", CLASE],
              ["11:30", "12:00", CLASE]]
-    asignaturas = [("Lengua y Literatura", "LyL"), ("Inglés", "Inglés"), ("Matemática", "Mate"), ("CCNN", "CCNN"),
-                   ("CCSS", "CCSS"), ("AEP", "AEP"), ("TAC", "TAC"), ("DDYM", "DDYM"), ("CV", "CV")]
+    # Las de 90 minutos, según el docente que pidió el horario (30-dic-2026)
+    asignaturas = [("Lengua y Literatura", "LyL", PARTIBLE), ("Inglés", "Inglés", SENCILLA), ("Matemática", "Mate", SENCILLA),
+                   ("CCNN", "CCNN", PARTIBLE), ("CCSS", "CCSS", PARTIBLE), ("AEP", "AEP", PARTIBLE), ("TAC", "TAC", SENCILLA),
+                   ("DDYM", "DDYM", SENCILLA), ("CV", "CV", SENCILLA)]
     return {"nombre": nombre, "escuela": "", "cruza_receso": False,
             "jornadas": [{"nombre": "Día normal", "filas": normal}, {"nombre": "Día con otro horario", "filas": corta}],
             "dias": [0, 0, 1, 0, 0], "secciones": [],
-            "asignaturas": [{"id": i, "nombre": n, "corto": c, "modo": PARTIBLE, "bloques": {}}
-                            for i, (n, c) in enumerate(asignaturas, 1)],
-            "docentes": [], "da": {}, "horario": []}
+            "asignaturas": [{"id": i, "nombre": n, "corto": c, "modo": m, "bloques": {}}
+                            for i, (n, c, m) in enumerate(asignaturas, 1)],
+            "docentes": [], "da": {}, "horario": [], **copy.deepcopy(EXTRAS)}
 
 
 def copiar_semestre(d, nombre, con_docentes=True):
     """Otro semestre con la misma escuela y asignaturas. Los docentes se conservan, pero no lo que daba cada uno."""
     n = copy.deepcopy(d)
-    n.update(nombre=nombre, horario=[], da={})
+    n.update(nombre=nombre, horario=[], da={}, guias={})
     if not con_docentes:
         n["docentes"] = []
+    return n
+
+
+def copiar_turno(d, turno):
+    """El otro turno de la misma escuela: lo mismo, con las horas corridas. Las que no podía cada docente eran del primero."""
+    n = copiar_semestre(d, d["nombre"])
+    n["turno"] = turno
+    corre = TURNOS[turno] - minutos(filas_del_dia(d, 0)[0][0])
+    for jornada in n["jornadas"]:
+        jornada["filas"] = [[*(f"{(minutos(h) + corre) // 60}:{(minutos(h) + corre) % 60:02d}" for h in (a, b)), t]
+                            for a, b, t in jornada["filas"]]
+    for x in n["docentes"]:
+        x["no"] = []
     return n
 
 
@@ -136,6 +168,28 @@ def carga(d):
     return n
 
 
+def inspectoria(d):
+    """{id_docente: horas que completa con inspectoría}, si la escuela lo usa."""
+    n = carga(d)
+    return {x["id"]: max(0, x["maximo"] - n[x["id"]]) if d["con_inspectoria"] else 0 for x in d["docentes"]}
+
+
+def la_da_el_guia(d, tipo):
+    """True si esa fila de la jornada (Habilidades para la Vida, Consejería…) la da el docente guía."""
+    return d["con_guia"] and bool(re.search("habilidad|consejer|gu[ií]a", tipo.lower()))
+
+
+def poner_guia(d, seccion, doc):
+    """Pone o quita al guía. Todas las secciones lo tienen a la misma hora: un docente guía una sola. Devuelve la que deja."""
+    if d["guias"].get(seccion) == doc:
+        del d["guias"][seccion]
+        return None
+    deja = next((s for s, x in d["guias"].items() if x == doc), None)
+    d["guias"].pop(deja, None)
+    d["guias"][seccion] = doc
+    return deja
+
+
 def siguiente_id(lista):
     return max([x["id"] for x in lista], default=0) + 1
 
@@ -145,6 +199,7 @@ def limpiar(d):
     docs, asigs = por_id(d["docentes"]), por_id(d["asignaturas"])
     d["da"] = {k: v for k, v in d["da"].items() if v in docs and k.split("|")[0] in d["secciones"]
                and int(k.split("|")[1]) in asigs}
+    d["guias"] = {s: x for s, x in d["guias"].items() if s in d["secciones"] and x in docs}
     vigentes = {(s, a["id"]): doc for s, a, doc in pares(d)}
     if any(vigentes.get((h["sec"], h["asig"])) != h["doc"] for h in d["horario"]):
         d["horario"] = [h for h in d["horario"] if vigentes.get((h["sec"], h["asig"])) == h["doc"]]
@@ -198,6 +253,9 @@ def revisar(d):
     sin = [f"{a['nombre']} de {s}" for s, a, doc in pares(d) if doc is None]
     if sin:
         mal.append(("cargas", ("Falta el docente de " if len(sin) == 1 else f"Faltan los docentes de {len(sin)} clases: ") + _lista(sin) + "."))
+    sin = [s for s in d["secciones"] if s not in d["guias"]]
+    if d["con_guia"] and sin:
+        avisos.append(("cargas", f"Falta el docente guía de {_lista(sin)}."))
     n = carga(d)
     for x in d["docentes"]:
         no = {tuple(l) for l in x["no"]}
@@ -206,7 +264,7 @@ def revisar(d):
             mal.append(("docentes", f"{x['nombre']} tiene {_n(n[x['id']], 'bloque')} de clase, pero solo puede en {libres}."))
         elif n[x["id"]] > x["maximo"]:
             avisos.append(("cargas", f"{x['nombre']} pasa de su máximo: {n[x['id']]} de {x['maximo']} bloques."))
-        elif not n[x["id"]]:
+        elif not n[x["id"]] and not d["con_inspectoria"]:
             avisos.append(("cargas", f"{x['nombre']} no tiene clases asignadas."))
         fijas = _dobles_fijas((bloques(a, s), a["modo"]) for s, a, doc in pares(d) if doc == x["id"])
         if fijas > caben:
@@ -390,9 +448,8 @@ def ejemplo():
     d = nuevo("Ejemplo")
     d["escuela"] = "Escuela de Ejemplo"
     d["secciones"] = [g + l for g, n in zip(GRADOS, (3, 3, 3, 3, 2, 2)) for l in LETRAS[:n]]
-    for a, n in zip(d["asignaturas"], (8, 2, 6, 4, 4, 2, 2, 1, 1)):
+    for a, n in zip(d["asignaturas"], (8, 2, 5, 4, 4, 2, 2, 2, 1)):
         a["bloques"] = {g: n for g in GRADOS}
-        a["modo"] = SENCILLA if n <= 2 else PARTIBLE
     nombres = "Ana María|Carlos|Lucía|Mario|Rosa|Pedro|Elena|Jorge|Marta|Luis|Silvia|Raúl|Carmen|Óscar|Julia|Iván".split("|")
     d["docentes"] = [{"id": i, "nombre": f"{n} (ejemplo)", "maximo": MAXIMO, "no": []} for i, n in enumerate(nombres, 1)]
     for i, n in enumerate(("Inglés", "AEP", "TAC", "Apoyo"), 17):
@@ -404,4 +461,5 @@ def ejemplo():
             if k == 15 and doc in (17, 18, 19):  # 16 secciones × 2 pasan de 30
                 doc = 20
             d["da"][f"{s}|{a['id']}"] = doc
+    d.update(con_guia=True, con_inspectoria=True, guias={s: k for k, s in enumerate(d["secciones"], 1)})
     return d

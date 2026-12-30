@@ -154,6 +154,34 @@ class TestDatos(unittest.TestCase):
         self.assertEqual(self.d["horario"], [])
         self.assertNotIn("1A|1", self.d["da"])
 
+    def test_turnos(self):
+        t = D.copiar_turno(self.d, "Vespertino")
+        self.assertEqual((D.titulo(t), D.horas(t, 0)[0], D.horas(t, 0)[-1]), ("Ejemplo · Vespertino", ("12:30", "13:15"), ("16:30", "17:15")))
+        self.assertEqual((t["secciones"], len(t["docentes"]), t["da"], t["guias"]), (self.d["secciones"], 20, {}, {}))
+        self.assertIsNone(D.error_jornada(t["jornadas"][1]["filas"]))
+        self.assertEqual(D.copiar_turno(t, "Matutino")["jornadas"], self.d["jornadas"])
+
+    def test_guia_e_inspectoria(self):
+        self.assertEqual(D.poner_guia(self.d, "1B", 1), "1A")
+        self.assertEqual((self.d["guias"]["1B"], "1A" in self.d["guias"]), (1, False))
+        self.assertTrue(any("guía de 1A" in t for _, t in D.revisar(self.d)[1]))
+        self.assertIsNone(D.poner_guia(self.d, "1B", 1))
+        self.assertNotIn("1B", self.d["guias"])
+        self.assertEqual((D.inspectoria(self.d)[1], D.inspectoria(self.d)[17]), (30 - D.carga(self.d)[1], 0))
+        self.assertTrue(D.la_da_el_guia(self.d, "Habilidades para la Vida"))
+        self.assertFalse(D.la_da_el_guia(self.d, "Receso"))
+        self.d["docentes"] = [x for x in self.d["docentes"] if x["id"] != 5]
+        D.limpiar(self.d)
+        self.assertNotIn(5, self.d["guias"].values())
+
+    def test_horario_de_la_version_anterior(self):
+        viejo = {k: v for k, v in self.d.items() if k not in D.EXTRAS}
+        d = D.completar(copy.deepcopy(viejo))
+        self.assertEqual({k: d[k] for k in D.EXTRAS}, D.EXTRAS)
+        self.assertEqual(({k: d[k] for k in viejo}, D.revisar(d)[0], D.inspectoria(d)[1], D.titulo(d)), (viejo, [], 0, "Ejemplo"))
+        d["guias"]["1A"] = 1
+        self.assertEqual(D.EXTRAS["guias"], {})
+
     def test_archivos(self):
         with tempfile.TemporaryDirectory() as t:
             ruta = os.path.join(t, "copia.json")

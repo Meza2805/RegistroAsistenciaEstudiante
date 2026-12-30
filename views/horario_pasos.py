@@ -54,6 +54,13 @@ class Escuela(Pagina):
             var = tk.StringVar(self, self.d[clave])
             ui.entrada(c, textvariable=var).pack(fill="x")
             var.trace_add("write", lambda *_, k=clave, v=var: self._texto(k, v.get().strip()))
+        c = tk.Frame(fila, bg="white")
+        c.pack(side="left")
+        ui.etiqueta(c, "Turno").pack(fill="x", pady=(0, 3))
+        turno = ttk.Combobox(c, values=["(uno solo)", *D.TURNOS], state="readonly", width=13)
+        turno.set(self.d["turno"] or "(uno solo)")
+        turno.pack(ipady=4)
+        turno.bind("<<ComboboxSelected>>", lambda e: (turno.selection_clear(), self._texto("turno", turno.get() if turno.get() in D.TURNOS else "")))
 
         ui.etiqueta(f, "Secciones", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(18, 4))
         rejilla = tk.Frame(f, bg="white")
@@ -96,7 +103,7 @@ class Escuela(Pagina):
         self.contar()
 
     def _texto(self, clave, texto):
-        if clave == "escuela" or texto:
+        if clave != "nombre" or texto:
             self.d[clave] = texto
             self.app.cambio()
 
@@ -329,7 +336,12 @@ class Docentes(Pagina):
         ui.Boton(self.cab, "Agregar una lista", self.lista).pack(side="right", padx=8)
         izq = tk.Frame(self.cuerpo, bg="white")
         izq.pack(side="left", fill="both", expand=True)
-        self.tabla = ui.Tabla(izq, [("nombre", "Docente", 230, "w"), ("carga", "Bloques", 90, "center"), ("no", "No puede", 90, "center")],
+        self.con_ins = tk.BooleanVar(self, self.d["con_inspectoria"])
+        caja = tk.Frame(izq, bg="white")
+        caja.pack(side="bottom", fill="x", pady=(8, 0))
+        ui.casilla(caja, "Completar con inspectoría las horas que falten", self.con_ins, command=self._inspectoria).pack(anchor="w")
+        self.tabla = ui.Tabla(izq, [("nombre", "Docente", 210, "w"), ("carga", "Bloques", 80, "center"), ("no", "No puede", 75, "center")]
+                              + [("ins", "Inspectoría", 85, "center")] * self.d["con_inspectoria"],
                               self._elegido, self.editar, "Agregue los docentes de la escuela.", alto=12)
         self.tabla.pack(fill="both", expand=True)
         pie = tk.Frame(izq, bg="white")
@@ -348,11 +360,17 @@ class Docentes(Pagina):
         self.pintar()
 
     def pintar(self, elegir=None):
-        n = D.carga(self.d)
-        self.tabla.poner([(x["id"], (x["nombre"], f"{n[x['id']]} de {x['maximo']}", len(x["no"]) or "–"), "")
+        n, ins = D.carga(self.d), D.inspectoria(self.d)
+        self.tabla.poner([(x["id"], (x["nombre"], f"{n[x['id']]} de {x['maximo']}", len(x["no"]) or "–")
+                           + (ins[x["id"]] or "–",) * self.d["con_inspectoria"], "")
                           for x in sorted(self.d["docentes"], key=lambda x: ui.normalizar(x["nombre"]))])
         if elegir or not self.tabla.id() and self.d["docentes"]:
             self.tabla.elegir(elegir or self.tabla.tree.get_children()[0])
+
+    def _inspectoria(self):
+        self.d["con_inspectoria"] = self.con_ins.get()
+        self.app.cambio()
+        self.app.ir("docentes")
 
     def actual(self):
         return D.por_id(self.d["docentes"]).get(self.tabla.id())
@@ -469,6 +487,8 @@ class Cargas(Pagina):
         self.tabla.tree.tag_configure("pasado", foreground=tema.PELIGRO)
         self.lbl = ui.ayuda(izq, "")
         self.lbl.pack(fill="x", pady=(8, 0))
+        self.con_guia = tk.BooleanVar(self, self.d["con_guia"])
+        ui.casilla(izq, "Cada sección tiene docente guía", self.con_guia, command=self._con_guia).pack(anchor="w")
         der = tk.Frame(self.cuerpo, bg="white")
         der.pack(side="left", fill="both", expand=True, padx=(18, 0))
         self.cab_c = tk.Canvas(der, bg=CABECERA, highlightthickness=0, height=tema.px(32))
@@ -476,7 +496,8 @@ class Cargas(Pagina):
         self.c = tk.Canvas(der, bg="white", highlightthickness=0, cursor="hand2")
         self.c.grid(row=1, column=0, sticky="nsew")
         sb = ttk.Scrollbar(der, orient="vertical", command=self.c.yview)
-        self.c.configure(yscrollcommand=sb.set)
+        self.sx = ttk.Scrollbar(der, orient="horizontal", command=lambda *a: (self.c.xview(*a), self.cab_c.xview(*a)))
+        self.c.configure(yscrollcommand=sb.set, xscrollcommand=self.sx.set)
         sb.grid(row=1, column=1, sticky="ns")
         der.rowconfigure(1, weight=1)
         der.columnconfigure(0, weight=1)
@@ -514,7 +535,10 @@ class Cargas(Pagina):
         asigs, secs = self.d["asignaturas"], self.d["secciones"]
         if not asigs or not secs:
             return
-        self.x0, self.h = tema.px(52), self.f.metrics("linespace") * 2 + 12
+        self.g0, self.x0 = tema.px(52), tema.px(52) + tema.px(104) * self.d["con_guia"]
+        if self.d["con_guia"]:
+            cab.create_text((self.g0 + self.x0) / 2, tema.px(16), text="Guía", font=self.fb, fill=tema.GRIS)
+        self.h = self.f.metrics("linespace") * 2 + 12
         self.w = max(tema.px(60), (c.winfo_width() - self.x0) / len(asigs))
         nombres, elegido = {x["id"]: x["nombre"] for x in self.d["docentes"]}, self.tabla.id()
         for j, a in enumerate(asigs):
@@ -522,6 +546,12 @@ class Cargas(Pagina):
         for i, s in enumerate(secs):
             y = i * self.h
             c.create_text(tema.px(26), y + self.h / 2, text=s, font=self.fb, fill=tema.TINTA)
+            if self.d["con_guia"]:
+                doc = self.d["guias"].get(s)
+                mio = doc is not None and doc == elegido
+                c.create_rectangle(self.g0 + 2, y + 2, self.x0 - 8, y + self.h - 2, width=0, fill=tema.EXITO if mio else "#e6f3ea" if doc else "#fdf3e1")
+                c.create_text((self.g0 + self.x0 - 6) / 2, y + self.h / 2, font=self.f, fill="white" if mio else tema.TINTA if doc else "#8a5a0b",
+                              text=self._corto(nombres[doc], self.x0 - self.g0 - 20) if doc else "falta")
             for j, a in enumerate(asigs):
                 x, n, doc = self.x0 + j * self.w, D.bloques(a, s), self.d["da"].get(f"{s}|{a['id']}")
                 mio = doc is not None and doc == elegido
@@ -533,14 +563,32 @@ class Cargas(Pagina):
                                   text=self._corto(nombres[doc], self.w - 10) if doc else "falta")
                     c.create_text(x + self.w / 2, y + self.h / 2 + self.f.metrics("linespace") / 2, font=self.f,
                                   fill="white" if mio else tema.GRIS, text=f"{n} bl.")
-        c.configure(scrollregion=(0, 0, 1, len(secs) * self.h))
+        total = self.x0 + len(asigs) * self.w
+        c.configure(scrollregion=(0, 0, total, len(secs) * self.h))
+        cab.configure(scrollregion=(0, 0, total, tema.px(32)))
+        if total > c.winfo_width() + 1:  # Ventana angosta: se desplaza de lado
+            self.sx.grid(row=2, column=0, sticky="ew")
+        else:
+            self.sx.grid_remove()
+            c.xview_moveto(0)
+            cab.xview_moveto(0)
+
+    def _con_guia(self):
+        self.d["con_guia"] = self.con_guia.get()
+        self.app.cambio()
+        self.dibujar()
 
     def _clic(self, e):
         doc, i = self.tabla.id(), int(self.c.canvasy(e.y) // self.h)
         if not doc or not 0 <= i < len(self.d["secciones"]):
             return
-        s, j = self.d["secciones"][i], int((e.x - self.x0) // self.w)
-        if e.x < self.x0:
+        x = self.c.canvasx(e.x)
+        s, j = self.d["secciones"][i], int((x - self.x0) // self.w)
+        if self.d["con_guia"] and self.g0 <= x < self.x0:
+            deja = D.poner_guia(self.d, s, doc)
+            if deja:
+                ui.avisar(self, f"Ahora guía {s}; {deja} quedó sin guía")
+        elif x < self.x0:
             for a in self.d["asignaturas"]:
                 if D.bloques(a, s):
                     self.d["da"].setdefault(f"{s}|{a['id']}", doc)

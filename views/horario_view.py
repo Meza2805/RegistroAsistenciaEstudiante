@@ -63,7 +63,7 @@ class HorarioView(tk.Frame):
         self.abrir(database.guardar_horario(d, self.usuario_id), paso)
 
     def abrir(self, id_horario, paso=None):
-        self.d, self.id, self.pagina = database.obtener_horario(id_horario), id_horario, None
+        self.d, self.id, self.pagina = D.completar(database.obtener_horario(id_horario)), id_horario, None
         self._refrescar()
         self._armar()
         self.ir(paso or ("horario" if not self.edita else "horario" if self.d["horario"] else next((k for k, _ in self._pendientes()), "horario")))
@@ -91,15 +91,26 @@ class HorarioView(tk.Frame):
             self._agregar(D.copiar_semestre(self.d, nombre), "docentes")
             ui.avisar(self, "Copiado: revise los docentes y quién da cada clase")
 
+    def otro_turno(self):
+        turno = "Matutino" if self.d["turno"] == "Vespertino" else "Vespertino"
+        if self.puede_salir() and messagebox.askyesno(
+                f"Crear el turno {turno.lower()}", f"Se creará otro horario para el turno {turno.lower()}, con las mismas secciones, "
+                "asignaturas y docentes. Después puede cambiar cualquiera.\n\nLas horas se corren solas: revíselas. ¿Desea continuar?"):
+            if not self.d["turno"]:
+                self.d["turno"] = "Matutino"
+                database.guardar_horario(self.d, self.usuario_id, self.id)
+            self._agregar(D.copiar_turno(self.d, turno), "escuela")
+            ui.avisar(self, "Revise las horas y las secciones de este turno")
+
     def eliminar(self):
-        if messagebox.askyesno("Eliminar horario", f"Se eliminará «{self.d['nombre']}» con sus docentes y su horario.\nNo se puede deshacer. "
+        if messagebox.askyesno("Eliminar horario", f"Se eliminará «{D.titulo(self.d)}» con sus docentes y su horario.\nNo se puede deshacer. "
                                "¿Desea continuar?", icon="warning"):
             database.eliminar_horario(self.id)
             self.d = self.id = self.pagina = None
             self._abrir_otro()
 
     def guardar_copia(self):
-        limpio = "".join("-" if c in '\\/:*?"<>|' else c for c in self.d["nombre"])
+        limpio = "".join("-" if c in '\\/:*?"<>|' else c for c in D.titulo(self.d))
         ruta = self.puede_salir() and filedialog.asksaveasfilename(title="Guardar una copia", initialfile=limpio + ".json",
                                                                    defaultextension=".json", filetypes=[("Horario", "*.json")])
         if ruta:
@@ -123,6 +134,7 @@ class HorarioView(tk.Frame):
         m.add_command(label="Nuevo horario", command=self.nuevo)
         if self.d:
             m.add_command(label="Copiar para otro semestre", command=self.copiar)
+            m.add_command(label="Crear el otro turno", command=self.otro_turno)
         m.add_command(label="Abrir el ejemplo", command=self.ejemplo)
         m.add_separator()
         if self.d:
@@ -217,7 +229,7 @@ class HorarioView(tk.Frame):
             self.lbl_guardado.config(text="⚠ No se pudo guardar", fg=tema.PELIGRO)
             messagebox.showerror("No se pudo guardar", f"Los últimos cambios no quedaron guardados.\n\n{e}")
         i = self.combo.current()
-        if i >= 0 and self.lista[i][1] != self.d["nombre"]:
+        if i >= 0 and self.lista[i][1] != D.titulo(self.d):
             self._refrescar()
         self._marcar()
 

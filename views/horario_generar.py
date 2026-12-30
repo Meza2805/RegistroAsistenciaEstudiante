@@ -1,4 +1,5 @@
 """Paso 5: generar el horario, verlo por sección o por docente, moverlo a mano y sacarlo en Excel."""
+import gc
 import random
 import threading
 import time
@@ -110,6 +111,8 @@ class Horario(Pagina):
         self.motor = D.preparar(self.d, random.randrange(10 ** 6))
         self.avance, self.parar, self.salida, self.arranque = 0, False, None, time.monotonic()
         self.dlg = Progreso(self, self.detener)
+        gc.collect()  # Lo de Tk solo puede liberarse en este hilo: se limpia antes y se espera a que el otro termine
+        gc.disable()
         self.hilo = threading.Thread(target=self._buscar, daemon=True)
         self.hilo.start()
         self.after(100, self._mirar)
@@ -136,6 +139,7 @@ class Horario(Pagina):
             self.after(100, self._mirar)
             return
         self.hilo.join()
+        gc.enable()
         self.hilo = None
         self.dlg.destroy()
         bien, error = self.salida
@@ -223,7 +227,9 @@ class Horario(Pagina):
                     b += 1
                 else:
                     c.create_rectangle(x + 2, y0 + 1, x + ancho - 2, y1 - 1, fill="#f1f3f5", width=0)
-                    c.create_text(x + ancho / 2, (y0 + y1) / 2, text=tipo, font=self.f, fill=tema.GRIS)
+                    guia = self._guia() if D.la_da_el_guia(self.d, tipo) else None
+                    c.create_text(x + ancho / 2, (y0 + y1) / 2, text=tipo + (f"\n{guia}" if guia else ""), font=self.f, fill=tema.GRIS,
+                                  justify="center")
         lado = {(d, b): (y0, y1) for d, b, _, y0, y1 in self.celdas}
         for h in self.mias():
             x, y0, y1 = h["dia"] * ancho, lado[h["dia"], h["ini"]][0], lado[h["dia"], h["ini"] + h["largo"] - 1][1]
@@ -242,6 +248,13 @@ class Horario(Pagina):
                 c.create_text(x + ancho / 2, y1 - 5, text=f"{ini} - {fin}", anchor="s", font=self.f, fill="#8795a0")
         self._resumen(por_seccion)
 
+    def _guia(self):
+        """Segunda línea de la hora del docente guía: su nombre, o la sección que guía."""
+        quien = self.mapa[self.quien.get()]
+        if self.modo.get() == "Sección":
+            return D.por_id(self.d["docentes"]).get(self.d["guias"].get(quien), {}).get("nombre")
+        return next((f"Sección {s}" for s, x in self.d["guias"].items() if x == quien), None)
+
     def _resumen(self, por_seccion):
         mias = self.mias()
         n = sum(h["largo"] for h in mias)
@@ -251,6 +264,8 @@ class Horario(Pagina):
             for dia in range(5):
                 con = sorted(b for h in mias if h["dia"] == dia for b in range(h["ini"], h["ini"] + h["largo"]))
                 huecos += con[-1] - con[0] + 1 - len(con) if con else 0
+            ins = D.inspectoria(self.d)[self.mapa[self.quien.get()]]
+            t += f" y {ins} de inspectoría" if ins else ""
             t += f"  ·  {huecos} {'hueco' if huecos == 1 else 'huecos'} entre clases"
         self.lbl.config(text=t)
         if not self.elegida:
@@ -333,7 +348,7 @@ class Horario(Pagina):
             m.tk_popup(e.x_root, e.y_root)
 
     def exportar(self):
-        ui.guardar_excel("Horario", f"{self.d['escuela']} {self.d['nombre']}".strip(), lambda ruta: excel.generar(self.d, ruta))
+        ui.guardar_excel("Horario", f"{self.d['escuela']} {D.titulo(self.d)}".strip(), lambda ruta: excel.generar(self.d, ruta))
 
     def salir(self):
         return self.hilo is None
