@@ -184,6 +184,8 @@ class CuadernoTab(_BaseGrupoTab):
          "Agrega un paso para indicar qué evalúa cada unidad, con qué instrumento y cuándo."),
         ("con_ponderacion", "Calificar cada unidad sobre 100, con un porcentaje",
          "La nota final sale de los porcentajes y se redondea. Quien reprueba una unidad no aprueba el curso."),
+        ("con_cualitativa", "Poner «Competencia en desarrollo» a quien no aprueba",
+         "En el registro por módulo sale ese texto en lugar de la nota final, como indica la guía de INATEC."),
     ]
     CONCLUSIONES = [
         ("concl_programacion", "1. Cumplimiento de la programación"),
@@ -522,7 +524,7 @@ class CuadernoTab(_BaseGrupoTab):
         nota = dict((k, a) for k, _, a in self.OPCIONES)["con_proyecto"]
         sugerir = horas > proyecto.HORAS_SUGERIDO and not self._vars_opciones["con_proyecto"].get()
         if sugerir:
-            nota += f" Algunos centros lo piden en cursos de más de {proyecto.HORAS_SUGERIDO} horas."
+            nota += f" El instructivo de INATEC lo pide en cursos de más de {proyecto.HORAS_SUGERIDO} horas."
         self._notas_opciones["con_proyecto"].config(text=nota)
 
     def _marcar_campo(self, clave, mal):

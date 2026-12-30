@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
 from cuaderno import instrumentos as ins
-from cuaderno import fechas, generador  # noqa: E402
+from cuaderno import fechas, generador, notas  # noqa: E402
 from cuaderno.xlsx import Libro  # noqa: E402
 
 
@@ -530,6 +530,46 @@ class TestPorcentajes(BaseCuaderno):
         db.actualizar_centro(1, "CI Nicaragua", "INATEC", self.u, 1, 1)
         self.assertEqual(logos(), (6, 3))
         self.assertIn("FRANCISCO EL CHELE MORENO", Libro(self.generar()).texto("Asistencia", "A2"))
+
+
+class TestReglasDeLaGuia(BaseCuaderno):
+    """Reforzamiento, «Competencia en desarrollo» y 30 % de ausencias."""
+    generar = TestPorcentajes.generar
+
+    def test_reforzamiento(self):
+        a = self.ests[0]
+        db.guardar_calificacion(self.ev1, a, 10)
+        self.assertFalse(db.guardar_reforzamiento(self.ev1, a, 10, 500))
+        self.assertTrue(db.guardar_reforzamiento(self.ev1, a, 10, 25))
+        self.assertTrue(db.guardar_reforzamiento(self.ev1, a, 25, 30))
+        d = db.obtener_datos_cuaderno(self.g)
+        self.assertEqual((d["notas"][self.ev1, a], d["reforzados"]), (30, {(self.ev1, a): 10}))
+        lb = Libro(self.generar())
+        self.assertTrue(lb.texto("Calificaciones Detalle", "I2").startswith("Reforzamiento de "))
+        xml = lb.hoja("Calificaciones Detalle").to_xml()
+        self.assertRegex(xml, r'<c r="H3"[^>]*><v>10(\.0)?</v>')
+        self.assertRegex(xml, r'<c r="I3"[^>]*><v>30(\.0)?</v>')
+        self.assertIn('IF(COUNT(H3:I3)=0,"",SUM(IF(I3="",H3,I3)))', xml.replace("&quot;", '"'))
+        db.quitar_reforzamiento(self.ev1, a)
+        self.assertEqual(db.obtener_calificaciones(self.g)[self.ev1, a], 25)
+        db.guardar_calificacion(self.ev1, a, None)
+        self.assertEqual(db.obtener_reforzamientos(self.g), {})
+
+    def test_competencia_en_desarrollo(self):
+        self.assertNotIn("Competencia en desarrollo", Libro(self.generar()).hoja("Calif. por Módulo").to_xml())
+        db.guardar_cuaderno(self.g, {"con_cualitativa": 1}, self.u)
+        xml = Libro(self.generar()).hoja("Calif. por Módulo").to_xml().replace("&quot;", '"').replace("&gt;", ">")
+        self.assertIn('IF(COUNT(F15:K15)=0,"",IF(AND(SUM(F15:K15)>=60),SUM(F15:K15),"Competencia en desarrollo"))', xml)
+
+    def test_ausencias(self):
+        self.assertFalse(notas.demasiadas_ausencias(2, 4))   # Muy pocas clases para juzgar
+        self.assertTrue(notas.demasiadas_ausencias(3, 10))
+        self.assertFalse(notas.demasiadas_ausencias(2, 10))
+        d = db.obtener_datos_cuaderno(self.g)
+        a = self.ests[0]
+        d["sesiones"] = [{"fecha": date(2026, 10, i + 6), "estados": {a: m}} for i, m in enumerate("PPJEA")]
+        self.assertTrue(any("30 % o más de ausencias" in p["texto"] for p in generador.pendientes(d)))
+        self.assertEqual(generador.revisar(d)[0], [])        # Avisa, pero deja generar
 
 
 class TestExcelGenerado(BaseCuaderno):

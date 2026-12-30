@@ -124,9 +124,12 @@ def _detalle(lb, d, a):
     ancho = 14 if len(evaluaciones) <= 8 else 11
     h.anchos({1: 6, 2: 16, 3: 14, 4: 14, **{c: ancho for c in range(8, a["col_final"] + 1 + bool(d.get("con_ponderacion")))}})
     h.alto(1, 20)
-    h.alto(2, max([44] + [alto_texto(f"{ev['nombre']} ({ev['puntos']:g} Puntos)", ancho, 9) for ev in evaluaciones]))
+    h.alto(2, max([44] + [alto_texto(f"{ev['nombre']} ({ev['puntos']:g} Puntos)", ancho, 9) for ev in evaluaciones]
+                  + [alto_texto(f"Reforzamiento de {ev['nombre']}", ancho, 9) for ev in a["reforzadas"]]))
     for i, e in enumerate(d["estudiantes"]):
         h.alto(3 + i, alto_texto(e["nombre"], 44, 10, 20))
+    if d.get("con_ponderacion") and d.get("con_cualitativa"):
+        h.anchos({a["col_final"] + 1: 26})
     final = num_a_col(a["col_final"])
     minima = d.get("nota_minima") or 0
     _color_nota(h, f"{final}3:{final}{2 + len(d['estudiantes'])}", f"{final}3", d,
@@ -142,7 +145,7 @@ def _modulo(lb, d, m):
     for f in (4, 9, 10, 11, 12, 13, 14):
         h.alto(f, 16)
     for i, e in enumerate(d["estudiantes"]):
-        h.alto(15 + i, alto_texto(e["nombre"], 45, 9, 19.5))
+        h.alto(15 + i, alto_texto(e["nombre"], 45, 9, 26 if d.get("con_cualitativa") else 19.5))
     lb.anclar_imagenes("Calif. por Módulo", {"rId1": (0, 0, 38, 4, 92, 52, RECORTE)})
     # Aquí cada unidad trae ya su aporte: aprueba si llega a la parte que le toca de la nota mínima
     unidades = sum(1 for u in d["unidades"] if u["evaluaciones"])
@@ -198,6 +201,9 @@ def _color_nota(h, rango, celda, d, por_unidad):
     por_unidad: condiciones que además cumple quien aprueba todas las unidades; cuentan si llevan porcentaje.
     """
     minima = f"{d.get('nota_minima') or 0:g}"
+    if d.get("con_cualitativa") and celda == "L15":  # La fórmula ya deja un texto a quien no aprueba
+        h.formato_condicional(rango, [(f"ISNUMBER({celda})", 3), (f"LEN({celda})>0", 4)])
+        return
     if d.get("con_ponderacion"):
         todas = ",".join(por_unidad)
         h.formato_condicional(rango, [(f"AND(ISNUMBER({celda}),{celda}>={minima},{todas})", 3),

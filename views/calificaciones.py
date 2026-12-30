@@ -19,7 +19,7 @@ from views.ui import numero, pedir
 
 CABECERA, BANDA, LINEA = "#eef1f4", "#e1e7ec", "#e6ebef"
 FALTA = "#fdf3e1"
-AYUDA = "Clic en una celda para escribir la nota.  Enter baja, Tab pasa a la siguiente evaluación, Ctrl+V pega una columna de Excel."
+AYUDA = "Clic: escribir la nota.  Clic derecho: reforzamiento.  Enter baja, Tab avanza, Ctrl+V pega una columna de Excel."
 
 
 class CalificacionesTab(_BaseGrupoTab):
@@ -27,7 +27,7 @@ class CalificacionesTab(_BaseGrupoTab):
         super().__init__(parent, usuario_id)
         self._edita = tiene_permiso(usuario_id, "grupos", "editar")
         self.unidades, self.evaluaciones, self.estudiantes, self.notas, self.instrumentos = [], [], [], {}, {}
-        self.pesos = None
+        self.pesos, self.reforzamientos, self.ausencias = None, {}, {}
         self._x = []             # [(id_unidad, id_evaluacion o None, x, ancho)]
         self._editor = self._celda = None
         self._f = tkfont.Font(root=self, font=(tema.FUENTE, 10))
@@ -82,6 +82,7 @@ class CalificacionesTab(_BaseGrupoTab):
         self.c["cue", "ev"].configure(yscrollcommand=self.sy.set, xscrollcommand=self.sx.set)
         self.c["cue", "ev"].bind("<Configure>", lambda e: self._pintar())
         self.c["cue", "ev"].bind("<Button-1>", self._clic)
+        self.c["cue", "ev"].bind("<Button-3>", self._clic_derecho)
         self.c["cue", "nom"].bind("<Button-1>", self._clic)
         self.c["tit", "ev"].bind("<Button-1>", self._clic_titulo)
         self.c["tit", "ev"].config(cursor="hand2" if self._edita else "")
@@ -110,6 +111,9 @@ class CalificacionesTab(_BaseGrupoTab):
             if id_g else []
         self.notas = database.obtener_calificaciones(id_g) if id_g else {}
         self.instrumentos = database.obtener_instrumentos(id_g) if id_g else {}
+        self.reforzamientos = {k: v for k, v in database.obtener_reforzamientos(id_g).items() if k in self.notas} if id_g else {}
+        self.ausencias = {e: a / n for e, (a, n) in database.obtener_ausencias(id_g).items()
+                          if notas.demasiadas_ausencias(a, n)} if id_g else {}
         cuaderno = database.obtener_cuaderno(id_g) if id_g else None
         self.nota_minima = (cuaderno or {}).get("nota_minima")
         if self.nota_minima is None:
@@ -117,7 +121,10 @@ class CalificacionesTab(_BaseGrupoTab):
         # {id_unidad: porcentaje}, o None si las evaluaciones del curso suman 100 puntos
         self.pesos = database.obtener_pesos(id_g) if (cuaderno or {}).get("con_ponderacion") else None
         self._decir()
-        self.lbl_rojo.config(text=f"En rojo: menos del {self.nota_minima:g} %" if self.notas else "")
+        avisos = [f"En rojo: menos del {self.nota_minima:g} %"] if self.notas else ["En rojo:"]
+        if any(a and i in self.ausencias for i, _, a in self.estudiantes):
+            avisos.append(("o " if self.notas else "") + f"{notas.LIMITE_AUSENCIAS * 100:.0f} % de ausencias")
+        self.lbl_rojo.config(text=" ".join(avisos) if self.notas or len(avisos) > 1 else "")
         self._analizar()
         self._mostrar_vacio(id_g)
         self._pintar()
@@ -228,7 +235,8 @@ class CalificacionesTab(_BaseGrupoTab):
 
     def _pintar(self):
         nombres = [n + ("" if a else "  (retirado)") for _, n, a in self.estudiantes]
-        self.ancho_nom = min(tema.px(300), max([self._f.measure(n) for n in nombres] + [tema.px(190)]) + 58)
+        self.ancho_nom = min(tema.px(300), max([self._f.measure(n) for n in nombres] + [tema.px(190)]) + 58
+                             + (self._fp.measure("100 % aus.") if self.ausencias else 0))
         for zona in ("tit", "cue", "pie"):
             self.c[zona, "nom"].config(width=self.ancho_nom)
             self.c[zona, "tot"].config(width=self.ancho_total)
@@ -305,8 +313,12 @@ class CalificacionesTab(_BaseGrupoTab):
                 c.create_rectangle(0, y, w, y + self.alto, fill=fondo, width=0, tags="d")
                 c.create_line(0, y + self.alto - 1, w, y + self.alto - 1, fill=LINEA, tags="d")
             nom.create_text(28, m, text=str(i + 1), anchor="e", font=self._fp, fill="#7b8790", tags="d")
+            falta = f"{self.ausencias[id_est] * 100:.0f} % aus." if activo and id_est in self.ausencias else ""
+            if falta:
+                nom.create_text(self.ancho_nom - 8, m, text=falta, anchor="e", font=self._fp, fill=tema.PELIGRO, tags="d")
             nom.create_text(46, m, anchor="w", font=self._fb if foco else self._f, fill=tinta, tags="d", text=self._corto(
-                nombre + ("" if activo else "  (retirado)"), self.ancho_nom - 52, self._fb if foco else self._f))
+                nombre + ("" if activo else "  (retirado)"), self.ancho_nom - 52 - (self._fp.measure(falta) + 10 if falta else 0),
+                self._fb if foco else self._f))
             for _, id_ev, x, w in self._x:
                 if id_ev is None:
                     continue
@@ -315,6 +327,9 @@ class CalificacionesTab(_BaseGrupoTab):
                     baja = activo and nota / puntos[id_ev] * 100 < self.nota_minima - 1e-9
                     ev.create_text(x + w / 2, m, text=f"{nota:g}", font=self._fb if baja else self._f,
                                    fill=tema.PELIGRO if baja else tinta, tags="d")
+                    if (id_ev, id_est) in self.reforzamientos:  # La nota que tenía antes del reforzamiento
+                        ev.create_text(x + w - 8, m, text=f"antes {self.reforzamientos[id_ev, id_est][-1]:g}", anchor="e",
+                                       font=self._fp, fill=tema.GRIS, tags="d")
                 elif (id_ev, id_est) in pendientes:
                     ev.create_rectangle(x + 5, y + 4, x + w - 5, y + self.alto - 5, fill=FALTA, width=0, tags="d")
                     ev.create_text(x + w / 2, m, text="falta", font=self._fp, fill="#8a5a0b", tags="d")
@@ -368,6 +383,72 @@ class CalificacionesTab(_BaseGrupoTab):
             id_ev = next((ev for _, ev, x0, w in self._x if x0 <= x < x0 + w), None)
             if id_ev:
                 self.editar(self.estudiantes[i][0], id_ev)
+
+    def _clic_derecho(self, e):
+        c = self.c["cue", "ev"]
+        i, x = int(c.canvasy(e.y) // self.alto), c.canvasx(e.x)
+        id_ev = next((ev for _, ev, x0, w in self._x if x0 <= x < x0 + w), None)
+        if not (self._edita and id_ev and 0 <= i < len(self.estudiantes)) or not self.guardar_celda():
+            return
+        id_est = self.estudiantes[i][0]
+        menu = self._menu()
+        self._opciones_reforzamiento(menu, id_ev, id_est)
+        if menu.index("end") is not None:
+            menu.tk_popup(e.x_root, e.y_root)
+        else:
+            self._decir("El reforzamiento se registra cuando el estudiante ya tiene una nota en esa evaluación.")
+
+    def _opciones_reforzamiento(self, menu, id_ev, id_est):
+        clave = id_ev, id_est
+        if clave in self.notas:
+            menu.add_command(label="Registrar reforzamiento…", command=lambda: self.reforzar(id_ev, id_est))
+        if clave in self.reforzamientos:
+            menu.add_command(label="Quitar el último reforzamiento", command=lambda: self.quitar_reforzamiento(id_ev, id_est))
+
+    # --- reforzamiento ---
+    def reforzar(self, id_ev, id_est=None):
+        """La nota del reforzamiento reemplaza a la anterior, que se conserva."""
+        if not self.guardar_celda() or not self._puede_editar():
+            return
+        ev = self._evaluacion(id_ev)
+        con_nota = [(i, n) for i, n, a in self.estudiantes if (id_ev, i) in self.notas and (a or i == id_est)]
+        if not con_nota:
+            messagebox.showinfo("Reforzamiento", "Primero escriba las notas de esta evaluación.")
+            return
+        con_nota.sort(key=lambda e: self.notas[id_ev, e[0]])  # Quienes más lo necesitan, primero
+        textos = {f"{n}  ·  tiene {self.notas[id_ev, i]:g}": i for i, n in con_nota}
+        elegido = next((t for t, i in textos.items() if i == id_est), next(iter(textos)))
+        por_criterios = id_ev in self.instrumentos
+
+        def validar(d):
+            if d["est"] not in textos:
+                return "Elija un estudiante de la lista."
+            if not por_criterios and (d["nota"] is None or not 0 <= d["nota"] <= ev[4]):
+                return f"Escriba una nota de 0 a {ev[4]:g}."
+            return None
+        campos = [("est", "Estudiante *", "combo", elegido, list(textos))]
+        if not por_criterios:
+            campos.append(("nota", "Nota del reforzamiento *", "numero", None, f"Sobre {ev[4]:g} puntos, como la primera vez."))
+        if not (por_criterios and id_est):
+            d = pedir(self, f"Reforzamiento de {ev[3]}", campos, validar=validar)
+            if not d:
+                return
+            id_est = textos[d["est"]]
+        if por_criterios:
+            self.calificar_por_criterios(id_ev, id_est, reforzar=True)
+            return
+        database.guardar_reforzamiento(id_ev, id_est, self.notas[id_ev, id_est], d["nota"])
+        self.cargar()
+        ui.avisar(self, "Reforzamiento guardado")
+
+    def quitar_reforzamiento(self, id_ev, id_est):
+        if not self._puede_editar():
+            return
+        nota, a_mano = self.reforzamientos[id_ev, id_est][-1], id_ev not in self.instrumentos
+        if messagebox.askyesno("Quitar reforzamiento", f"Vuelve la nota anterior: {nota:g}." if a_mano else
+                               f"Se olvida la nota anterior ({nota:g}). La actual sigue saliendo de los criterios."):
+            database.quitar_reforzamiento(id_ev, id_est, a_mano)
+            self.cargar()
 
     def editar(self, id_est, id_ev):
         """Abre la celda para escribir. Antes guarda la que estuviera abierta."""
@@ -559,6 +640,10 @@ class CalificacionesTab(_BaseGrupoTab):
             messagebox.showerror("No se pegaron las notas", "No se guardó ninguna. Revise los valores.")
         self.cargar()
 
+    def _menu(self):
+        return tk.Menu(self, tearoff=0, font=(tema.FUENTE, 10), bg="white", fg=tema.TINTA, activebackground=tema.ELEGIDO,
+                       activeforeground=tema.TINTA, relief="flat")
+
     # --- unidades y evaluaciones ---
     def _clic_titulo(self, e):
         if not self._edita or not self.guardar_celda():
@@ -568,8 +653,7 @@ class CalificacionesTab(_BaseGrupoTab):
         if not col:
             return
         id_u, id_ev = col[:2]
-        menu = tk.Menu(self, tearoff=0, font=(tema.FUENTE, 10), bg="white", fg=tema.TINTA, activebackground=tema.ELEGIDO,
-                       activeforeground=tema.TINTA, relief="flat")
+        menu = self._menu()
         if e.y < self.alto_banda:
             menu.add_command(label="Agregar evaluación", command=lambda: self.nueva_evaluacion(id_u))
             menu.add_command(label="Editar unidad", command=lambda: self.editar_unidad(id_u))
@@ -587,6 +671,8 @@ class CalificacionesTab(_BaseGrupoTab):
                 menu.add_command(label="Volver a poner la nota a mano", command=lambda: self.quitar_criterios(id_ev))
             else:
                 menu.add_command(label="Usar lista de cotejo o escala…", command=lambda: self.editar_criterios(id_ev))
+            if any(ev == id_ev for ev, _ in self.notas):
+                menu.add_command(label="Registrar reforzamiento…", command=lambda: self.reforzar(id_ev))
             menu.add_separator()
             menu.add_command(label="Eliminar evaluación", foreground=tema.PELIGRO,
                              command=lambda: self.eliminar_evaluacion(id_ev))
@@ -648,13 +734,17 @@ class CalificacionesTab(_BaseGrupoTab):
             if nuevo and self.estudiantes:
                 self.calificar_por_criterios(id_ev)
 
-    def calificar_por_criterios(self, id_ev, id_est=None):
+    def calificar_por_criterios(self, id_ev, id_est=None, reforzar=False):
         if not self.estudiantes:
             return
         v = Calificar(self, self._evaluacion(id_ev), self.instrumentos[id_ev], self.estudiantes, self.notas, self._edita, id_est)
         self.wait_window(v)
         if v.guardado:
+            antes = self.notas.get((id_ev, id_est))
             self.cargar()
+            if reforzar and self.notas.get((id_ev, id_est), antes) != antes:
+                database.guardar_reforzamiento(id_ev, id_est, antes)
+                self.cargar()
             ui.avisar(self, "Notas guardadas")
 
     def quitar_criterios(self, id_ev):

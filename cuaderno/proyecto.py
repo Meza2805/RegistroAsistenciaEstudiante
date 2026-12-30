@@ -6,7 +6,7 @@ Es opcional y se activa en cada grupo (con_proyecto). Hay centros que lo piden e
 from cuaderno import estilo, instrumentos
 
 INSTRUMENTOS = [instrumentos.COTEJO, "Guía de observación", "Rúbrica", instrumentos.ESCALA, "Otro"]
-HORAS_SUGERIDO = 100  # Con más horas que estas, la pantalla sugiere activarlo; nunca lo exige
+HORAS_SUGERIDO = 50  # Con más horas que estas, la pantalla sugiere activarlo; nunca lo exige
 
 
 def nombre_hoja(unidad):

@@ -436,6 +436,51 @@ ct.quitar_criterios(ev)
 check("vuelve a la nota a mano", not ct.instrumentos)
 db.guardar_calificacion(ev, e1, 90)
 
+print("6b2. Reforzamiento y ausencias")
+import views.calificaciones as vc  # noqa: E402
+ct.cargar()
+_pedir2 = vc.pedir
+_v2 = {}
+
+
+def _pedir_ref(parent, titulo, campos, validar=None, **k):
+    _v2.update(campos=campos, mal=validar({"est": campos[0][3], "nota": 999}))
+    return {"est": campos[0][3], "nota": 95}
+
+
+vc.pedir = _pedir_ref
+ct.reforzar(ev, e1)
+vc.pedir = _pedir2
+check("el reforzamiento reemplaza la nota y guarda la anterior", ct.notas[ev, e1] == 95 and
+      ct.reforzamientos[ev, e1] == [90] and _v2["mal"], (ct.notas, ct.reforzamientos))
+_m = ct._menu()
+ct._opciones_reforzamiento(_m, ev, e1)
+check("el menú ofrece registrar y quitar", _m.index("end") == 1)
+_ask, vc.messagebox.askyesno = vc.messagebox.askyesno, lambda *a, **k: True
+ct.quitar_reforzamiento(ev, e1)
+vc.messagebox.askyesno = _ask
+check("al quitarlo vuelve la nota anterior", ct.notas[ev, e1] == 90 and not ct.reforzamientos)
+_aus, db.obtener_ausencias = db.obtener_ausencias, lambda g: {e1: (3, 10)}
+ct.cargar()
+check("avisa por ausencias en la hoja", "ausencias" in ct.lbl_rojo["text"] and
+      any("30 % aus." in ct.c["cue", "nom"].itemcget(i, "text") for i in ct.c["cue", "nom"].find_all()
+          if ct.c["cue", "nom"].type(i) == "text"))
+db.obtener_ausencias = _aus
+
+_tipo = ct.calificar_por_criterios.__func__.__globals__
+_cal, _tipo["Calificar"] = _tipo["Calificar"], lambda *a, **k: NS(guardado=True)
+_ins, _esp = db.obtener_instrumentos, ct.wait_window
+db.obtener_instrumentos = lambda g: {ev: {}}
+ct.wait_window = lambda v: db.guardar_calificacion(ev, e1, 70)  # Como si se volvieran a marcar los criterios
+ct.cargar()
+ct.reforzar(ev, e1)
+check("con criterios también guarda la nota anterior", ct.notas[ev, e1] == 70 and ct.reforzamientos[ev, e1] == [90],
+      ct.reforzamientos)
+_tipo["Calificar"], db.obtener_instrumentos, ct.wait_window = _cal, _ins, _esp
+db.quitar_reforzamiento(ev, e1)
+db.guardar_calificacion(ev, e1, 90)
+ct.cargar()
+
 print("6c. Unidades con porcentaje")
 _ids = [u[0] for u in db.obtener_unidades(g)]
 check("sin activarlo no hay porcentajes", ct.pesos is None)
@@ -468,7 +513,7 @@ check("sin activarlo no aparece el proyecto de evaluación", "proyecto" not in c
       not cu._menu["proyecto"][0].winfo_manager(), cu.pasos())
 cu._vars_datos["carga_horaria"][0].set("120")
 pump()
-check("en un curso largo lo sugiere sin activarlo", "más de 100 horas" in cu._notas_opciones["con_proyecto"]["text"] and
+check("en un curso largo lo sugiere sin activarlo", "más de 50 horas" in cu._notas_opciones["con_proyecto"]["text"] and
       not cu._vars_opciones["con_proyecto"].get())
 cu._vars_datos["carga_horaria"][0].set("30")
 cu._vars_opciones["con_proyecto"].set(True)

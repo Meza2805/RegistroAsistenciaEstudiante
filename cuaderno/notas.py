@@ -15,6 +15,14 @@ def proyeccion(obtenido, aplicados, total):
     return obtenido / aplicados * max(total, BASE) if aplicados else None
 
 
+LIMITE_AUSENCIAS = 0.30  # INATEC: con 30 % de ausencias, justificadas o no, se reprueba
+MIN_CLASES = 5           # Con menos clases, una sola falta ya sería un porcentaje alto
+
+
+def demasiadas_ausencias(ausencias, clases):
+    return clases >= MIN_CLASES and ausencias / clases >= LIMITE_AUSENCIAS - 1e-9
+
+
 def redondear(nota):
     """Al entero más cercano; la mitad sube (87.5 → 88)."""
     return math.floor(round(nota, 4) + 0.5)

@@ -179,6 +179,15 @@ datos generales del *Cuaderno Docente* y escriba los porcentajes de la guía did
 * Cada unidad aporta su nota por su porcentaje, y la nota final se redondea (87.5 pasa a 88).
 * Quien reprueba una unidad no aprueba el curso, aunque la nota final le alcance.
 
+**«Competencia en desarrollo»** (opcional en cada grupo): en el registro por módulo sale ese texto, en lugar de la nota
+final, a quien no aprueba.
+
+**Reforzamiento:** en *Calificaciones*, clic derecho sobre la nota (o el título de la evaluación) y «Registrar
+reforzamiento…». La nota nueva reemplaza a la anterior, que se conserva. En el Excel salen las dos.
+
+**Ausencias:** se avisa quién llega al 30 % de ausencias, justificadas o no (desde la quinta clase). Es solo un aviso: no
+cambia las notas.
+
 El **logo y el nombre del Centro Nacional de Innovación y Tecnología** en la hoja de asistencia salen solo en las sedes donde se
 activan (*Configuración → Sedes*). Las demás llevan su propio nombre.
 

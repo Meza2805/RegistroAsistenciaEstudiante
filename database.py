@@ -523,6 +523,17 @@ def inicializar_db(recrear=False):
         FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante)
     )''')
 
+    # Notas que un reforzamiento reemplazó. La vigente está en Calificaciones
+    cursor.execute('''CREATE TABLE IF NOT EXISTS Reforzamientos (
+        id_reforzamiento INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_evaluacion INTEGER NOT NULL,
+        id_estudiante INTEGER NOT NULL,
+        nota_anterior REAL NOT NULL,
+        fecha TEXT,
+        FOREIGN KEY (id_evaluacion) REFERENCES Evaluaciones(id_evaluacion) ON DELETE CASCADE,
+        FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante) ON DELETE CASCADE
+    )''')
+
     # Migración: campos nuevos en tablas existentes
     for tabla, columna, definicion in [("Centros", "genera_cuaderno", "INTEGER DEFAULT 0"),
                                        ("Estudiantes", "sexo", "TEXT"),
@@ -537,6 +548,7 @@ def inicializar_db(recrear=False):
                                        # Unidades con porcentaje: cuánto vale cada una en la nota final
                                        ("CuadernoGrupo", "con_ponderacion", "INTEGER DEFAULT 0"),
                                        ("UnidadesGrupo", "peso", "REAL"),
+                                       ("CuadernoGrupo", "con_cualitativa", "INTEGER DEFAULT 0"),
                                        ("Centros", "logo_innovacion", "INTEGER DEFAULT 0")]:
         cursor.execute(f"PRAGMA table_info({tabla})")
         if columna not in {fila[1] for fila in cursor.fetchall()}:
@@ -1881,7 +1893,7 @@ CAMPOS_CUADERNO = [
     "horario", "dias_clase", "nota_minima", "fecha_informe", "concl_programacion", "concl_asistencia",
     "concl_rendimiento", "concl_incidencias", "propuestas_mejora", "val_material", "val_fungible",
     "val_ambientes", "val_condiciones", "val_asesoria", "val_estructura", "val_puntaje", "fecha_valoracion",
-    "con_asistencia", "con_proyecto", "con_ponderacion",
+    "con_asistencia", "con_proyecto", "con_ponderacion", "con_cualitativa",
 ]
 
 
@@ -1948,7 +1960,7 @@ def datos_sugeridos_cuaderno(id_grupo, id_usuario):
                      dias_clase=",".join(obtener_dias_clase(id_grupo)))
     if u:
         datos["docente"] = " ".join(p for p in u if p)
-    datos.update(nota_minima=60, con_asistencia=1, con_proyecto=0, con_ponderacion=0)
+    datos.update(nota_minima=60, con_asistencia=1, con_proyecto=0, con_ponderacion=0, con_cualitativa=0)
     if previo:
         for campo, valor in zip(["centro_tecnologico", "lugar_realizacion", "sector", "nivel_formacion",
                                  "docente", "nota_minima"], previo):
@@ -2361,8 +2373,9 @@ def guardar_calificacion(id_evaluacion, id_estudiante, nota):
     try:
         with conn:
             if nota is None:
-                conn.execute("DELETE FROM Calificaciones WHERE id_evaluacion=? AND id_estudiante=?",
-                             (id_evaluacion, id_estudiante))
+                for tabla in ("Calificaciones", "Reforzamientos"):
+                    conn.execute(f"DELETE FROM {tabla} WHERE id_evaluacion=? AND id_estudiante=?",
+                                 (id_evaluacion, id_estudiante))
                 return True
             maximo = conn.execute("SELECT puntos FROM Evaluaciones WHERE id_evaluacion=?",
                                   (id_evaluacion,)).fetchone()[0]
@@ -2391,6 +2404,70 @@ def guardar_calificaciones(id_evaluacion, notas):
             return True
     finally:
         conn.close()
+
+
+def obtener_reforzamientos(id_grupo):
+    """{(id_evaluacion, id_estudiante): [notas anteriores, de la primera a la última]}"""
+    conn = obtener_conexion()
+    datos = {}
+    for id_ev, id_est, nota in conn.execute('''SELECT r.id_evaluacion, r.id_estudiante, r.nota_anterior
+                                               FROM Reforzamientos r
+                                               JOIN Evaluaciones e ON e.id_evaluacion = r.id_evaluacion
+                                               JOIN UnidadesGrupo u ON u.id_unidad = e.id_unidad
+                                               WHERE u.id_grupo=? ORDER BY r.id_reforzamiento''', (id_grupo,)):
+        datos.setdefault((id_ev, id_est), []).append(nota)
+    conn.close()
+    return datos
+
+
+def guardar_reforzamiento(id_evaluacion, id_estudiante, anterior, nota=None):
+    """
+    Conserva la nota anterior y, si se indica, pone la del reforzamiento. Sin nota: ya se cambió, porque sale de los
+    criterios. False, sin guardar nada, si la nota no es válida.
+    """
+    conn = obtener_conexion()
+    try:
+        with conn:
+            maximo = conn.execute("SELECT puntos FROM Evaluaciones WHERE id_evaluacion=?", (id_evaluacion,)).fetchone()[0]
+            if nota is not None and not 0 <= nota <= maximo:
+                return False
+            conn.execute("INSERT INTO Reforzamientos (id_evaluacion, id_estudiante, nota_anterior, fecha) VALUES (?, ?, ?, ?)",
+                         (id_evaluacion, id_estudiante, anterior, datetime.now().strftime("%Y-%m-%d")))
+            if nota is not None:
+                conn.execute("UPDATE Calificaciones SET nota=? WHERE id_evaluacion=? AND id_estudiante=?",
+                             (nota, id_evaluacion, id_estudiante))
+            return True
+    finally:
+        conn.close()
+
+
+def quitar_reforzamiento(id_evaluacion, id_estudiante, restaurar=True):
+    """Quita el último reforzamiento; con restaurar, vuelve la nota que había."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            fila = conn.execute("SELECT id_reforzamiento, nota_anterior FROM Reforzamientos WHERE id_evaluacion=? "
+                                "AND id_estudiante=? ORDER BY id_reforzamiento DESC LIMIT 1",
+                                (id_evaluacion, id_estudiante)).fetchone()
+            if not fila:
+                return
+            conn.execute("DELETE FROM Reforzamientos WHERE id_reforzamiento=?", (fila[0],))
+            if restaurar:
+                conn.execute("UPDATE Calificaciones SET nota=? WHERE id_evaluacion=? AND id_estudiante=?",
+                             (fila[1], id_evaluacion, id_estudiante))
+    finally:
+        conn.close()
+
+
+def obtener_ausencias(id_grupo):
+    """{id_estudiante: (ausencias, clases con marca)}. Excusas y justificadas también son ausencias."""
+    conn = obtener_conexion()
+    datos = {e: (a, n) for e, a, n in conn.execute(
+        """SELECT d.id_estudiante, SUM(d.estado_asistencia IN ('A', 'E', 'J')), COUNT(*)
+           FROM DetalleAsistencia d JOIN SesionesAsistencia s ON s.id_sesion = d.id_sesion
+           WHERE s.id_grupo=? AND d.estado_asistencia IN ('P', 'T', 'A', 'E', 'J') GROUP BY d.id_estudiante""", (id_grupo,))}
+    conn.close()
+    return datos
 
 
 def obtener_datos_cuaderno(id_grupo):
@@ -2451,6 +2528,7 @@ def obtener_datos_cuaderno(id_grupo):
                                                "fecha": _fecha(instrumentos[id_ev][1])})
     datos["unidades"] = sorted(unidades.values(), key=lambda u: u["numero"])
     datos["notas"] = obtener_calificaciones(id_grupo)
+    datos["reforzados"] = {k: v[0] for k, v in obtener_reforzamientos(id_grupo).items() if k in datos["notas"]}
     datos["textos_repetidos"] = _textos_repetidos(id_grupo)
     return datos
 
