@@ -26,7 +26,7 @@ DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"]
 GRADOS, LETRAS = "123456", "ABCDE"
 MODOS = {SEGUIDOS: "90 min seguidos", PARTIBLE: "90 min, se puede partir", SENCILLA: "Siempre 45 min"}
 MAXIMO = 30
-TURNOS = {"Matutino": 7 * 60 + 15, "Vespertino": 12 * 60 + 30}  # A qué hora empieza cada uno, si no se ha escrito
+TURNOS = {"Matutino": 7 * 60 + 15, "Vespertino": 12 * 60 + 15}  # A qué hora empieza cada uno, si no se ha escrito
 EXTRAS = {"turno": "", "con_guia": False, "guias": {}, "con_inspectoria": False}
 
 
@@ -71,9 +71,10 @@ def nuevo(nombre):
     """Las horas salen del horario que compartió un docente; se pueden cambiar en la pantalla Escuela."""
     normal = [["7:15", "8:00", CLASE], ["8:00", "8:45", CLASE], ["8:45", "9:30", CLASE], ["9:30", "9:45", "Receso"],
               ["9:45", "10:30", CLASE], ["10:30", "11:15", CLASE], ["11:15", "12:00", CLASE]]
-    corta = [["7:15", "8:00", "Habilidades para la Vida"], ["8:00", "8:35", CLASE], ["8:35", "9:10", CLASE],
-             ["9:10", "9:45", CLASE], ["9:45", "10:20", "Receso"], ["10:20", "10:55", CLASE], ["10:55", "11:30", CLASE],
-             ["11:30", "12:00", CLASE]]
+    # Receso de 10:00 a 10:15, según el docente que pidió el horario; las clases, repartidas a cada lado
+    corta = [["7:15", "8:00", "Habilidades para la Vida"], ["8:00", "8:40", CLASE], ["8:40", "9:20", CLASE],
+             ["9:20", "10:00", CLASE], ["10:00", "10:15", "Receso"], ["10:15", "10:50", CLASE], ["10:50", "11:25", CLASE],
+             ["11:25", "12:00", CLASE]]
     # Las de 90 minutos, según el docente que pidió el horario (30-dic-2026)
     asignaturas = [("Lengua y Literatura", "LyL", PARTIBLE), ("Inglés", "Inglés", SENCILLA), ("Matemática", "Mate", SENCILLA),
                    ("CCNN", "CCNN", PARTIBLE), ("CCSS", "CCSS", PARTIBLE), ("AEP", "AEP", PARTIBLE), ("TAC", "TAC", SENCILLA),

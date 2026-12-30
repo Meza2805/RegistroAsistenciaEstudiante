@@ -245,7 +245,7 @@ for k in ("escuela", "asignaturas", "docentes", "cargas"):
 app.otro_turno()
 raiz.update()
 check("crea el otro turno con las horas corridas", app.paso == "escuela" and app.d["turno"] == "Vespertino"
-      and D.horas(app.d, 0)[0] == ("12:30", "13:15"))
+      and D.horas(app.d, 0)[0] == ("12:15", "13:00"))
 check("los dos turnos se distinguen en la lista", app.combo["values"][:2] == ("Ejemplo · Vespertino", "Ejemplo · Matutino"), app.combo["values"])
 foto("ho-turno")
 ERRORES[:] = [e for e in ERRORES if e[0] != "askyesno"]

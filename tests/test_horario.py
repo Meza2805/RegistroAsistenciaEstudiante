@@ -156,7 +156,8 @@ class TestDatos(unittest.TestCase):
 
     def test_turnos(self):
         t = D.copiar_turno(self.d, "Vespertino")
-        self.assertEqual((D.titulo(t), D.horas(t, 0)[0], D.horas(t, 0)[-1]), ("Ejemplo · Vespertino", ("12:30", "13:15"), ("16:30", "17:15")))
+        self.assertEqual((D.titulo(t), D.horas(t, 0)[0], D.horas(t, 0)[-1]), ("Ejemplo · Vespertino", ("12:15", "13:00"), ("16:15", "17:00")))
+        self.assertEqual([f[:2] for f in D.filas_del_dia(t, 2) if f[2] != D.CLASE], [["12:15", "13:00"], ["15:00", "15:15"]])
         self.assertEqual((t["secciones"], len(t["docentes"]), t["da"], t["guias"]), (self.d["secciones"], 20, {}, {}))
         self.assertIsNone(D.error_jornada(t["jornadas"][1]["filas"]))
         self.assertEqual(D.copiar_turno(t, "Matutino")["jornadas"], self.d["jornadas"])
