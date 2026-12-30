@@ -538,7 +538,7 @@ class FormDialogo(Dialogo):
     """
     Formulario modal. campos: [(clave, etiqueta, tipo, valor_inicial, opciones)]; una lista de campos los pone en fila.
     tipos: texto | clave | numero | fecha | combo | buscar | sino | area | casilla | fijo.
-    Para los de escribir, opciones es la nota de ayuda; 'buscar' es un combo que se filtra al escribir.
+    Para los de escribir, opciones es la nota de ayuda (en area, cuántas líneas se ven); 'buscar' es un combo que se filtra al escribir.
     validar(dict) devuelve el error o None.  Tras wait_window, .resultado es el dict o None si se canceló.
     """
 
@@ -561,7 +561,7 @@ class FormDialogo(Dialogo):
 
     def _agregar(self, clave_c, texto, tipo, inicial, opciones, en=None):
         if tipo == "area":
-            w = self.campo(texto, lambda p: area(p, width=48), en=en)
+            w = self.campo(texto, lambda p: area(p, width=48, height=opciones or 3), en=en)
             w.insert("1.0", inicial or "")
             self._vars[clave_c] = (w, tipo)
         elif tipo == "casilla":

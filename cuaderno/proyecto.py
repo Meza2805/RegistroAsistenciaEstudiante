@@ -3,9 +3,9 @@ Proyecto de Evaluación: una hoja por unidad con lo que se evalúa, el instrumen
 
 Es opcional y se activa en cada grupo (con_proyecto). Hay centros que lo piden en los cursos largos.
 """
-from cuaderno import estilo
+from cuaderno import estilo, instrumentos
 
-INSTRUMENTOS = ["Lista de cotejo", "Guía de observación", "Rúbrica", "Escala estimativa", "Otro"]
+INSTRUMENTOS = [instrumentos.COTEJO, "Guía de observación", "Rúbrica", instrumentos.ESCALA, "Otro"]
 HORAS_SUGERIDO = 100  # Con más horas que estas, la pantalla sugiere activarlo; nunca lo exige
 
 
@@ -38,7 +38,12 @@ def faltantes(datos):
 
 
 def agregar(lb, d):
-    """Una hoja por cada unidad con evaluaciones, delante de las calificaciones."""
+    """
+    Las hojas opcionales de cada unidad, delante de las calificaciones: su proyecto de evaluación, si el grupo lo lleva,
+    y un instrumento por cada evaluación con criterios. Devuelve {(id_evaluacion, id_estudiante): celda de la nota}.
+    """
+    if not d.get("con_proyecto") and not any(ev.get("criterios") for u in d["unidades"] for ev in u["evaluaciones"]):
+        return {}
     izquierda = {"horizontal": "left", "vertical": "center", "indent": 1, "wrapText": 1}
     dorado = dict(negrita=True, fondo=estilo.DORADO, borde=True)
     estilos = {
@@ -47,10 +52,16 @@ def agregar(lb, d):
         "rotulo": lb.estilo_nuevo(estilo.LETRA, 10, alinear=izquierda, **dorado),
         "columna": lb.estilo_nuevo(estilo.LETRA, 10, alinear=estilo.CENTRO, **dorado),
         "texto": lb.estilo_nuevo(estilo.LETRA, 10, borde=True, alinear=izquierda),
-        "centro": lb.estilo_nuevo(estilo.LETRA, 10, borde=True, alinear=estilo.CENTRO)}
+        "centro": lb.estilo_nuevo(estilo.LETRA, 10, borde=True, alinear=estilo.CENTRO),
+        "criterio": lb.estilo_nuevo(estilo.LETRA, 9, borde=True, alinear=estilo.CENTRO),
+        "nota": lb.estilo_nuevo(estilo.LETRA, 11, negrita=True, borde=True, alinear=estilo.CENTRO)}
+    celdas = {}
     for u in d["unidades"]:
-        if u["evaluaciones"]:
+        if u["evaluaciones"] and d.get("con_proyecto"):
             _hoja(lb, d, u, estilos)
+        for id_ev, por_estudiante in instrumentos.agregar(lb, d, u, estilos).items():
+            celdas.update({(id_ev, id_est): celda for id_est, celda in por_estudiante.items()})
+    return celdas
 
 
 def _hoja(lb, d, u, estilos):

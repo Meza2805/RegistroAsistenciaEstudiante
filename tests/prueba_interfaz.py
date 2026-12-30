@@ -385,6 +385,58 @@ cu.marcar_con_asistencia()
 check("marca las clases dadas", next(p[6] for p in db.obtener_plan(g) if p[0] == act) == 1)
 db.eliminar_actividad(act)
 cu.cargar_unidades()
+print("6b. Lista de cotejo y escala estimativa")
+from views import instrumento_view as iv  # noqa: E402
+from types import SimpleNamespace as NS  # noqa: E402
+check("empareja los criterios corregidos, nuevos y quitados",
+      iv.emparejar([(1, "A"), (2, "B")], ["A", "B mejor"]) == [(1, "A"), (2, "B mejor")] and
+      iv.emparejar([(1, "A"), (2, "B")], ["B", "A"]) == [(2, "B"), (1, "A")] and
+      iv.emparejar([(1, "A"), (2, "B")], ["B"]) == [(2, "B")] and
+      iv.emparejar([(1, "A")], ["A", "C"]) == [(1, "A"), (None, "C")])
+gv = vista_grupos(2)
+ct = gv.tab_calificaciones
+ct.refrescar(seleccionar=g)
+_pedir, _calificar = ui.pedir, ct.calificar_por_criterios
+ui.pedir = lambda *a, **k: {"tipo": "Lista de cotejo", "fecha": None, "saberes": "", "criterios": "Uno\n\n  Dos  \nTres\nCuatro"}
+ct.calificar_por_criterios = lambda *a: LOG.append(("calificar", a, None))
+ct.editar_criterios(ev)
+check("guarda los criterios y abre la hoja para marcar", [t for _, t in db.obtener_instrumentos(g)[ev]["criterios"]] ==
+      ["Uno", "Dos", "Tres", "Cuatro"] and ultimo() == ("calificar", (ev,), None), ultimo())
+ct.editar(e1, ev)
+check("la celda abre los criterios en vez de escribir la nota", ct._editor is None and ultimo()[1] == (ev, e1), ultimo())
+ui.pedir, ct.calificar_por_criterios = _pedir, _calificar
+v = iv.Calificar(ct, ct._evaluacion(ev), ct.instrumentos[ev], ct.estudiantes, ct.notas)
+pump()
+_i = v.celda[0]
+_quien = v.estudiantes[_i][0]
+for tecla in "ssns":
+    v._tecla(NS(keysym=tecla, char=tecla))
+check("el teclado marca y la nota se calcula al momento", v.nota(_quien)[0] == "75" and v.celda == (_i + 1, 0), v.nota(_quien))
+v._tecla(NS(keysym="Up", char=""))
+v._tecla(NS(keysym="Delete", char=""))
+check("borrar una marca deja la nota pendiente", v.nota(_quien)[0] == "Falta 1", v.nota(_quien))
+v._tecla(NS(keysym="n", char="n"))
+v.llenar_si()
+v.guardar()
+pump()
+check("guarda las notas calculadas", v.guardado and db.obtener_calificaciones(g)[ev, _quien] == 50 and
+      not v.winfo_exists(), db.obtener_calificaciones(g))
+db.guardar_criterios(ev, "Escala estimativa", None, None, [(None, "Uno"), (None, "Dos")])
+ct.cargar()
+v = iv.Calificar(ct, ct._evaluacion(ev), ct.instrumentos[ev], ct.estudiantes, ct.notas, id_estudiante=_quien)
+for tecla in "07":
+    v._tecla(NS(keysym=tecla, char=tecla))
+check("en la escala, 0 vale 10", v.nota(_quien)[0] == "85", v.nota(_quien))
+v.destroy()
+v = iv.Calificar(ct, ct._evaluacion(ev), ct.instrumentos[ev], ct.estudiantes, ct.notas, edita=False)
+v._tecla(NS(keysym="5", char="5"))
+check("quien solo consulta no puede marcar", not v.marcas)
+v.cerrar()
+ct.quitar_criterios(ev)
+check("vuelve a la nota a mano", not ct.instrumentos)
+db.guardar_calificacion(ev, e1, 90)
+cu = vista_grupos(3).tab_cuaderno
+cu.refrescar(seleccionar=g)
 check("sin activarlo no aparece el proyecto de evaluación", "proyecto" not in cu.pasos() and
       not cu._menu["proyecto"][0].winfo_manager(), cu.pasos())
 cu._vars_datos["carga_horaria"][0].set("120")

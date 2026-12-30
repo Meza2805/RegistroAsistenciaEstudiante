@@ -165,6 +165,14 @@ Desde la carpeta del proyecto: `python3 main.py` en Linux o `py main.py` en Wind
 * **Proyecto de evaluación:** viene apagado. Agrega una hoja por unidad con las capacidades a evaluar, el instrumento, la
   fecha y los puntos de cada evaluación.
 
+**Lista de cotejo y escala estimativa** (opcional en cada evaluación): en *Calificaciones*, toque el título de la evaluación
+y elija «Usar lista de cotejo o escala…». Escriba los criterios, marque a cada estudiante y la nota se calcula sola:
+
+* Lista de cotejo: criterios con Sí / total de criterios × puntos de la evaluación.
+* Escala estimativa (E = 10, MB = 9 a 7, B = 6 a 2, D = 1): suma / máximo posible × puntos de la evaluación.
+
+Cada una sale en su propia hoja del Cuaderno, y la hoja de calificaciones toma la nota de ahí.
+
 La revisión separa lo **obligatorio** (sin eso no se genera) de lo **recomendado** (se puede generar igual).
 
 El diseño (letra, fechas, anchos, colores de aprobado y ajuste a página legal) se aplica en `cuaderno/estilo.py`, sin

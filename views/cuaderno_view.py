@@ -721,7 +721,8 @@ class CuadernoTab(_BaseGrupoTab):
         textos = tk.Frame(cab, bg="white")
         textos.pack(side="left", fill="x", expand=True)
         self._titulo(textos, "Proyecto de evaluación", "Sale una hoja por unidad. Doble clic en una unidad o evaluación para "
-                     "completarla. Las evaluaciones y sus puntos se crean en Calificaciones.")
+                     "completarla. Las evaluaciones se crean en Calificaciones; al tocar su título allí, también "
+                     "puede calificarlas con lista de cotejo o escala.")
         for lbl in textos.winfo_children():
             lbl.config(width=1)  # Sin esto el texto y el ancho de la página se empujan uno al otro sin fin
         marco = tk.Frame(pagina, bg="white")
@@ -775,9 +776,11 @@ class CuadernoTab(_BaseGrupoTab):
         if tipo == "e":
             instrumento, fecha = evaluaciones[ident]
             nombre = next(e[3] for e in database.obtener_evaluaciones(self.id_grupo()) if e[0] == ident)
+            por_criterios = ident in database.obtener_instrumentos(self.id_grupo())
             d = pedir(self, "Evaluación", [
                 ("nombre", "Actividad a evaluar", "fijo", nombre, None),
-                ("instrumento", "Instrumento de evaluación", "combo", instrumento or "", proyecto.INSTRUMENTOS),
+                ("instrumento", "Instrumento de evaluación", "fijo" if por_criterios else "combo", instrumento or "",
+                 "Se cambia en Calificaciones, con sus criterios." if por_criterios else proyecto.INSTRUMENTOS),
                 ("fecha", "Fecha de evaluación", "fecha", fecha or "", "AAAA-MM-DD")])
             if d:
                 database.guardar_instrumento(ident, d["instrumento"], d["fecha"])
@@ -985,6 +988,8 @@ class CuadernoTab(_BaseGrupoTab):
         ui.Boton(f, "Cambiar", lambda: self.ir("datos"), padx=10, pady=4).pack(side="right", padx=(12, 0))
         lbl = ui.ayuda(f, "El Excel lleva: portada, plan, " + ("asistencia, " if generador.con_asistencia(d) else "")
                        + ("proyecto de evaluación, " if d.get("con_proyecto") else "")
+                       + ("listas de cotejo o escalas, " if any(ev["criterios"] for u in d["unidades"]
+                                                                for ev in u["evaluaciones"]) else "")
                        + "calificaciones, informe y valoración."
                        + ("" if generador.con_asistencia(d) else " La asistencia va aparte."))
         lbl.pack(side="left", fill="x", expand=True)

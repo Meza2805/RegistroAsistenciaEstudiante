@@ -6,6 +6,8 @@ import secrets
 import string
 from datetime import datetime, timedelta
 
+from cuaderno import instrumentos
+
 
 # =============================================================================
 # SEGURIDAD - HASHING DE CONTRASEÑAS
@@ -504,6 +506,23 @@ def inicializar_db(recrear=False):
         FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante)
     )''')
 
+    # Lista de cotejo o escala estimativa de una evaluación
+    cursor.execute('''CREATE TABLE IF NOT EXISTS CriteriosEvaluacion (
+        id_criterio INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_evaluacion INTEGER NOT NULL,
+        orden INTEGER DEFAULT 0,
+        texto TEXT NOT NULL,
+        FOREIGN KEY (id_evaluacion) REFERENCES Evaluaciones(id_evaluacion) ON DELETE CASCADE
+    )''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS MarcasCriterio (
+        id_criterio INTEGER NOT NULL,
+        id_estudiante INTEGER NOT NULL,
+        valor INTEGER NOT NULL,       -- Lista de cotejo: 1 = Sí, 0 = No. Escala: 1 a 10
+        PRIMARY KEY (id_criterio, id_estudiante),
+        FOREIGN KEY (id_criterio) REFERENCES CriteriosEvaluacion(id_criterio) ON DELETE CASCADE,
+        FOREIGN KEY (id_estudiante) REFERENCES Estudiantes(id_estudiante)
+    )''')
+
     # Migración: campos nuevos en tablas existentes
     for tabla, columna, definicion in [("Centros", "genera_cuaderno", "INTEGER DEFAULT 0"),
                                        ("Estudiantes", "sexo", "TEXT"),
@@ -513,7 +532,8 @@ def inicializar_db(recrear=False):
                                        # Proyecto de evaluación
                                        ("UnidadesGrupo", "capacidad", "TEXT"),
                                        ("Evaluaciones", "instrumento", "TEXT"),
-                                       ("Evaluaciones", "fecha", "TEXT")]:
+                                       ("Evaluaciones", "fecha", "TEXT"),
+                                       ("Evaluaciones", "saberes", "TEXT")]:
         cursor.execute(f"PRAGMA table_info({tabla})")
         if columna not in {fila[1] for fila in cursor.fetchall()}:
             cursor.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
@@ -1999,9 +2019,13 @@ def copiar_grupo(id_origen, id_anio, id_turno, codigo, temporada, fecha_inicio, 
                         "WHERE id_unidad=? ORDER BY orden, id_actividad", (id_unidad,)).fetchall():
                     conn.execute("INSERT INTO PlanActividades (id_unidad, orden, actividad, horas, fecha) "
                                  "VALUES (?, ?, ?, ?, ?)", (unidad, orden, actividad, horas, fechas.get(id_act)))
-                conn.execute('''INSERT INTO Evaluaciones (id_unidad, orden, nombre, puntos, instrumento)
-                                SELECT ?, orden, nombre, puntos, instrumento FROM Evaluaciones
-                                WHERE id_unidad=? ORDER BY orden, id_evaluacion''', (unidad, id_unidad))
+                for id_ev, *campos in conn.execute(
+                        "SELECT id_evaluacion, orden, nombre, puntos, instrumento, saberes FROM Evaluaciones "
+                        "WHERE id_unidad=? ORDER BY orden, id_evaluacion", (id_unidad,)).fetchall():
+                    copia = conn.execute("INSERT INTO Evaluaciones (id_unidad, orden, nombre, puntos, instrumento, saberes) "
+                                         "VALUES (?, ?, ?, ?, ?, ?)", (unidad, *campos)).lastrowid
+                    conn.execute("INSERT INTO CriteriosEvaluacion (id_evaluacion, orden, texto) SELECT ?, orden, texto "
+                                 "FROM CriteriosEvaluacion WHERE id_evaluacion=? ORDER BY orden, id_criterio", (copia, id_ev))
         return nuevo
     finally:
         conn.close()
@@ -2128,6 +2152,7 @@ def guardar_evaluacion(id_unidad, nombre, puntos, id_evaluacion=None):
             if id_evaluacion:
                 conn.execute("UPDATE Evaluaciones SET id_unidad=?, nombre=?, puntos=? WHERE id_evaluacion=?",
                              (id_unidad, nombre, puntos, id_evaluacion))
+                _recalcular(conn, id_evaluacion)
                 return id_evaluacion
             orden = conn.execute("SELECT COALESCE(MAX(orden), 0) + 1 FROM Evaluaciones WHERE id_unidad=?",
                                  (id_unidad,)).fetchone()[0]
@@ -2166,6 +2191,116 @@ def guardar_instrumento(id_evaluacion, instrumento, fecha):
         with conn:
             conn.execute("UPDATE Evaluaciones SET instrumento=?, fecha=? WHERE id_evaluacion=?",
                          (instrumento or None, fecha or None, id_evaluacion))
+    finally:
+        conn.close()
+
+
+def obtener_instrumentos(id_grupo):
+    """
+    Evaluaciones que se califican por criterios: {id_evaluacion: {"tipo", "fecha", "saberes",
+    "criterios": [(id_criterio, texto)], "marcas": {(id_criterio, id_estudiante): valor}}}
+    """
+    conn = obtener_conexion()
+    datos = {}
+    for id_ev, tipo, fecha, saberes, id_c, texto in conn.execute(
+            """SELECT e.id_evaluacion, e.instrumento, e.fecha, e.saberes, c.id_criterio, c.texto
+               FROM CriteriosEvaluacion c JOIN Evaluaciones e ON e.id_evaluacion = c.id_evaluacion
+               JOIN UnidadesGrupo u ON u.id_unidad = e.id_unidad
+               WHERE u.id_grupo=? ORDER BY e.id_evaluacion, c.orden, c.id_criterio""", (id_grupo,)):
+        datos.setdefault(id_ev, {"tipo": tipo, "fecha": fecha, "saberes": saberes, "criterios": [], "marcas": {}})[
+            "criterios"].append((id_c, texto))
+    for id_ev, id_c, id_est, valor in conn.execute(
+            """SELECT c.id_evaluacion, m.id_criterio, m.id_estudiante, m.valor
+               FROM MarcasCriterio m JOIN CriteriosEvaluacion c ON c.id_criterio = m.id_criterio
+               JOIN Evaluaciones e ON e.id_evaluacion = c.id_evaluacion
+               JOIN UnidadesGrupo u ON u.id_unidad = e.id_unidad WHERE u.id_grupo=?""", (id_grupo,)):
+        datos[id_ev]["marcas"][id_c, id_est] = valor
+    conn.close()
+    return datos
+
+
+def _con_marcas(conn, id_evaluacion):
+    return {r[0] for r in conn.execute("""SELECT DISTINCT m.id_estudiante FROM MarcasCriterio m
+        JOIN CriteriosEvaluacion c ON c.id_criterio = m.id_criterio WHERE c.id_evaluacion=?""", (id_evaluacion,))}
+
+
+def _recalcular(conn, id_evaluacion, antes=()):
+    """
+    Pone la nota que sale de los criterios. Con un criterio sin marcar queda pendiente. Las notas de quienes nunca se
+    han calificado con el instrumento no se tocan. antes: estudiantes que tenían marcas antes del cambio.
+    """
+    tipo, puntos = conn.execute("SELECT instrumento, puntos FROM Evaluaciones WHERE id_evaluacion=?",
+                                (id_evaluacion,)).fetchone()
+    criterios = [r[0] for r in conn.execute("SELECT id_criterio FROM CriteriosEvaluacion WHERE id_evaluacion=?",
+                                            (id_evaluacion,))]
+    for id_est in _con_marcas(conn, id_evaluacion) | set(antes):
+        marcas = dict(conn.execute("""SELECT m.id_criterio, m.valor FROM MarcasCriterio m JOIN CriteriosEvaluacion c
+            ON c.id_criterio = m.id_criterio WHERE c.id_evaluacion=? AND m.id_estudiante=?""", (id_evaluacion, id_est)))
+        nota = instrumentos.nota(tipo, [marcas.get(c) for c in criterios], puntos)
+        conn.execute("DELETE FROM Calificaciones WHERE id_evaluacion=? AND id_estudiante=?", (id_evaluacion, id_est))
+        if nota is not None:
+            conn.execute("INSERT INTO Calificaciones (id_evaluacion, id_estudiante, nota) VALUES (?, ?, ?)",
+                         (id_evaluacion, id_est, nota))
+
+
+def guardar_criterios(id_evaluacion, tipo, fecha, saberes, criterios):
+    """
+    criterios: [(id_criterio o None si es nuevo, texto)] en orden; los que no estén se eliminan con sus marcas.
+    Al cambiar de tipo se borran las marcas, porque un Sí no equivale a un valor de la escala.
+    """
+    conn = obtener_conexion()
+    try:
+        with conn:
+            antes = _con_marcas(conn, id_evaluacion)
+            anterior = conn.execute("SELECT instrumento FROM Evaluaciones WHERE id_evaluacion=?",
+                                    (id_evaluacion,)).fetchone()[0]
+            conn.execute("UPDATE Evaluaciones SET instrumento=?, fecha=?, saberes=? WHERE id_evaluacion=?",
+                         (tipo, fecha or None, saberes or None, id_evaluacion))
+            quedan = [i for i, _ in criterios if i]
+            conn.execute(f"DELETE FROM CriteriosEvaluacion WHERE id_evaluacion=? "
+                         f"AND id_criterio NOT IN ({','.join('?' * len(quedan))})", (id_evaluacion, *quedan))
+            if anterior != tipo:
+                conn.execute("DELETE FROM MarcasCriterio WHERE id_criterio IN "
+                             "(SELECT id_criterio FROM CriteriosEvaluacion WHERE id_evaluacion=?)", (id_evaluacion,))
+            for orden, (id_c, texto) in enumerate(criterios):
+                if id_c:
+                    conn.execute("UPDATE CriteriosEvaluacion SET orden=?, texto=? WHERE id_criterio=?", (orden, texto, id_c))
+                else:
+                    conn.execute("INSERT INTO CriteriosEvaluacion (id_evaluacion, orden, texto) VALUES (?, ?, ?)",
+                                 (id_evaluacion, orden, texto))
+            _recalcular(conn, id_evaluacion, antes)
+    finally:
+        conn.close()
+
+
+def guardar_marcas(id_evaluacion, marcas):
+    """marcas: {(id_criterio, id_estudiante): valor o None para quitarla}. Actualiza las notas. False si algo no es válido."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            tipo = conn.execute("SELECT instrumento FROM Evaluaciones WHERE id_evaluacion=?", (id_evaluacion,)).fetchone()[0]
+            suyos = {r[0] for r in conn.execute("SELECT id_criterio FROM CriteriosEvaluacion WHERE id_evaluacion=?",
+                                                (id_evaluacion,))}
+            if not all(c in suyos and (v is None or instrumentos.valido(tipo, v)) for (c, _), v in marcas.items()):
+                return False
+            antes = _con_marcas(conn, id_evaluacion)
+            for clave, valor in marcas.items():
+                conn.execute("DELETE FROM MarcasCriterio WHERE id_criterio=? AND id_estudiante=?", clave)
+                if valor is not None:
+                    conn.execute("INSERT INTO MarcasCriterio (id_criterio, id_estudiante, valor) VALUES (?, ?, ?)",
+                                 (*clave, valor))
+            _recalcular(conn, id_evaluacion, antes)
+            return True
+    finally:
+        conn.close()
+
+
+def quitar_criterios(id_evaluacion):
+    """La evaluación vuelve a calificarse a mano. Las notas que ya tenía se conservan."""
+    conn = obtener_conexion()
+    try:
+        with conn:
+            conn.execute("DELETE FROM CriteriosEvaluacion WHERE id_evaluacion=?", (id_evaluacion,))
     finally:
         conn.close()
 
@@ -2275,8 +2410,12 @@ def obtener_datos_cuaderno(id_grupo):
     for _, id_u, _, actividad, horas, fecha, impartida, incid, estrat in obtener_plan(id_grupo):
         unidades[id_u]["actividades"].append({"actividad": actividad, "horas": horas, "fecha": _fecha(fecha),
                                               "impartida": impartida, "incidencias": incid, "estrategia": estrat})
+    por_criterios = obtener_instrumentos(id_grupo)
     for id_ev, id_u, _, nombre, puntos in obtener_evaluaciones(id_grupo):
+        ins = por_criterios.get(id_ev, {"saberes": None, "criterios": [], "marcas": {}})
         unidades[id_u]["evaluaciones"].append({"id": id_ev, "nombre": nombre, "puntos": puntos,
+                                               "saberes": ins["saberes"], "marcas": ins["marcas"],
+                                               "criterios": [{"id": i, "texto": t} for i, t in ins["criterios"]],
                                                "instrumento": instrumentos[id_ev][0],
                                                "fecha": _fecha(instrumentos[id_ev][1])})
     datos["unidades"] = sorted(unidades.values(), key=lambda u: u["numero"])

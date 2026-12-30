@@ -13,6 +13,7 @@ import database
 from cuaderno import generador, notas
 from views import tema, ui
 from views.cuaderno_view import _BaseGrupoTab
+from views.instrumento_view import Calificar, pedir_criterios
 from views.permisos import tiene_permiso, verificar_permiso
 from views.ui import numero, pedir
 
@@ -25,7 +26,7 @@ class CalificacionesTab(_BaseGrupoTab):
     def __init__(self, parent, usuario_id):
         super().__init__(parent, usuario_id)
         self._edita = tiene_permiso(usuario_id, "grupos", "editar")
-        self.unidades, self.evaluaciones, self.estudiantes, self.notas = [], [], [], {}
+        self.unidades, self.evaluaciones, self.estudiantes, self.notas, self.instrumentos = [], [], [], {}, {}
         self._x = []             # [(id_unidad, id_evaluacion o None, x, ancho)]
         self._editor = self._celda = None
         self._f = tkfont.Font(root=self, font=(tema.FUENTE, 10))
@@ -107,6 +108,7 @@ class CalificacionesTab(_BaseGrupoTab):
         self.estudiantes = [(r[1], f"{r[4]}, {r[3]}", bool(r[7])) for r in database.obtener_estudiantes_de_grupo(id_g)] \
             if id_g else []
         self.notas = database.obtener_calificaciones(id_g) if id_g else {}
+        self.instrumentos = database.obtener_instrumentos(id_g) if id_g else {}
         cuaderno = database.obtener_cuaderno(id_g) if id_g else None
         self.nota_minima = (cuaderno or {}).get("nota_minima")
         if self.nota_minima is None:
@@ -270,7 +272,7 @@ class CalificacionesTab(_BaseGrupoTab):
                            text="\n".join(self._titulos[id_ev]))
             estado = f"{col['puestas']}/{col['activos']}" if col["aplicada"] else "sin notas"
             ev.create_text(medio, h - 9, anchor="s", font=self._fp, fill=tema.GRIS, tags="d",
-                           text=self._corto(f"{e[4]:g} pts · {estado}" + ("  ▾" if self._edita else ""), w - 8, self._fp))
+                           text=self._corto(("☑ " if id_ev in self.instrumentos else "") + f"{e[4]:g} pts · {estado}" + ("  ▾" if self._edita else ""), w - 8, self._fp))
             if col["aplicada"] and col["activos"]:  # Avance: cuántos ya tienen nota
                 completa = col["puestas"] == col["activos"]
                 ev.create_rectangle(x + 1, h - 3, x + w - 1, h, fill="#d5dbe1", width=0, tags="d")
@@ -353,7 +355,12 @@ class CalificacionesTab(_BaseGrupoTab):
 
     def editar(self, id_est, id_ev):
         """Abre la celda para escribir. Antes guarda la que estuviera abierta."""
-        if not self.guardar_celda() or not self._edita:
+        if not self.guardar_celda():
+            return
+        if id_ev in self.instrumentos:  # Su nota se calcula: no se escribe en la celda
+            self.calificar_por_criterios(id_ev, id_est)
+            return
+        if not self._edita:
             return
         self._celda = id_est, id_ev
         c = self.c["cue", "ev"]
@@ -463,7 +470,7 @@ class CalificacionesTab(_BaseGrupoTab):
             return "break"
         id_est, id_ev = self._celda
         if self.guardar_celda():
-            ests, evs = [e[0] for e in self.estudiantes], [e for _, e, *_ in self._x if e]
+            ests, evs = [e[0] for e in self.estudiantes], [e for _, e, *_ in self._x if e and e not in self.instrumentos]
             i, j = ests.index(id_est) + dy, evs.index(id_ev) + dx
             if j in (-1, len(evs)):  # Tab al final de la fila sigue en la siguiente
                 i, j = i + dx, 0 if dx > 0 else len(evs) - 1
@@ -556,6 +563,12 @@ class CalificacionesTab(_BaseGrupoTab):
             return self.nueva_evaluacion(id_u)
         else:
             menu.add_command(label="Editar evaluación", command=lambda: self.editar_evaluacion(id_ev))
+            if id_ev in self.instrumentos:
+                menu.add_command(label="Calificar por criterios", command=lambda: self.calificar_por_criterios(id_ev))
+                menu.add_command(label="Editar los criterios", command=lambda: self.editar_criterios(id_ev))
+                menu.add_command(label="Volver a poner la nota a mano", command=lambda: self.quitar_criterios(id_ev))
+            else:
+                menu.add_command(label="Usar lista de cotejo o escala…", command=lambda: self.editar_criterios(id_ev))
             menu.add_separator()
             menu.add_command(label="Eliminar evaluación", foreground=tema.PELIGRO,
                              command=lambda: self.eliminar_evaluacion(id_ev))
@@ -570,7 +583,7 @@ class CalificacionesTab(_BaseGrupoTab):
                 return "El nombre de la evaluación es obligatorio."
             if d["puntos"] is None or d["puntos"] <= 0:
                 return "Los puntos deben ser mayores que cero."
-            if d["puntos"] < mayor:
+            if d["puntos"] < mayor and id_ev not in self.instrumentos:  # Por criterios, las notas se recalculan
                 return f"Ya hay una nota de {mayor:g}: la evaluación no puede valer menos."
             return None
         d = pedir(self, titulo, [("unidad", "Unidad *", "combo", next(k for k, v in mapa.items() if v == id_u), list(mapa)),
@@ -599,6 +612,32 @@ class CalificacionesTab(_BaseGrupoTab):
         d = self._pedir_evaluacion("Editar evaluación", ev[1], ev[3], ev[4], id_ev)
         if d:
             database.guardar_evaluacion(*d, id_ev)
+            self.cargar()
+
+    # --- lista de cotejo o escala estimativa ---
+    def editar_criterios(self, id_ev):
+        if not self._puede_editar():
+            return
+        nuevo = id_ev not in self.instrumentos
+        if pedir_criterios(self, self._evaluacion(id_ev), self.instrumentos.get(id_ev)):
+            self.cargar()
+            if nuevo and self.estudiantes:
+                self.calificar_por_criterios(id_ev)
+
+    def calificar_por_criterios(self, id_ev, id_est=None):
+        if not self.estudiantes:
+            return
+        v = Calificar(self, self._evaluacion(id_ev), self.instrumentos[id_ev], self.estudiantes, self.notas, self._edita, id_est)
+        self.wait_window(v)
+        if v.guardado:
+            self.cargar()
+            ui.avisar(self, "Notas guardadas")
+
+    def quitar_criterios(self, id_ev):
+        if self._puede_editar() and messagebox.askyesno(
+                "Poner la nota a mano", f"Se eliminan los criterios de «{self._evaluacion(id_ev)[3]}» y lo marcado en ellos. "
+                "Las notas que ya tiene se conservan.\n\n¿Desea continuar?", icon="warning"):
+            database.quitar_criterios(id_ev)
             self.cargar()
 
     def eliminar_evaluacion(self, id_ev):

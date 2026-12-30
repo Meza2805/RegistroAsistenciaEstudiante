@@ -17,7 +17,8 @@ Contrato de `datos` (lo arma database.obtener_datos_cuaderno):
     con_asistencia, con_proyecto                                   -> 1 | 0: qué hojas opcionales lleva
     unidades:    [{"numero", "nombre", "capacidad",
                    "actividades":  [{"actividad", "horas", "fecha", "impartida", "incidencias", "estrategia"}],
-                   "evaluaciones": [{"id", "nombre", "puntos", "instrumento", "fecha"}]}]
+                   "evaluaciones": [{"id", "nombre", "puntos", "instrumento", "fecha", "saberes",
+                                     "criterios": [{"id", "texto"}], "marcas": {(id_criterio, id_estudiante): valor}}]}]
     notas:       {(id_evaluacion, id_estudiante): nota}
 """
 import os
@@ -246,13 +247,11 @@ def generar(datos, ruta_salida, plantilla=PLANTILLA):
         lb.ocultar("Asistencia")  # Queda la de la plantilla, sin datos
         lb.hoja("Portada").set("F9", len(datos["estudiantes"]))
     plan = _plan_calendario(lb, datos)
-    detalle = _calificaciones_detalle(lb, datos)
+    detalle = _calificaciones_detalle(lb, datos, proyecto.agregar(lb, datos))
     modulo = _calif_por_modulo(lb, datos, detalle, r)
     _informe_memoria(lb, datos, r, asis, modulo)
     _valoracion(lb, datos, r, modulo)
     estilo.terminar(lb, datos, {"plan": plan, "asistencia": asis, "detalle": detalle, "modulo": modulo})
-    if datos.get("con_proyecto"):
-        proyecto.agregar(lb, datos)
     lb.propiedades(lastModifiedBy="SPAE")
     lb.guardar(ruta_salida)
     return ruta_salida
@@ -408,8 +407,11 @@ def _suma_o_vacio(rango):
     return f'IF(COUNT({rango})=0,"",SUM({rango}))'
 
 
-def _calificaciones_detalle(lb, d):
-    """Hoja completa regenerada: una columna por evaluación, total por unidad y nota final."""
+def _calificaciones_detalle(lb, d, de_instrumento):
+    """
+    Hoja completa regenerada: una columna por evaluación, total por unidad y nota final.
+    de_instrumento: {(id_evaluacion, id_estudiante): celda} de las notas que se calculan en otra hoja.
+    """
     h = lb.hoja("Calificaciones Detalle")
     textos = {c: lb.texto("Calificaciones Detalle", c) for c in ("A2", "B1", "B2")}
     e1, e2, e3, e12 = (h.estilos_fila(f) for f in (1, 2, 3, 12))
@@ -456,7 +458,9 @@ def _calificaciones_detalle(lb, d):
         for k, (u, cols, total) in enumerate(columnas):
             est_eval = est[8] if k == 0 else est[12]
             for ev, c in zip(u["evaluaciones"], cols):
-                h.set(f"{num_a_col(c)}{f}", d["notas"].get((ev["id"], e["id"])), estilo=est_eval)
+                celda = de_instrumento.get((ev["id"], e["id"]))
+                h.set(f"{num_a_col(c)}{f}", None if celda else d["notas"].get((ev["id"], e["id"])), estilo=est_eval,
+                      formula=celda)
             ct = num_a_col(total)
             h.set(f"{ct}{f}", None, estilo=est[11],
                   formula=_suma_o_vacio(f"{num_a_col(cols[0])}{f}:{num_a_col(cols[-1])}{f}"))

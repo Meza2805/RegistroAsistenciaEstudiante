@@ -11,6 +11,7 @@ os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = _TMP  # Linux y Windows
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
+from cuaderno import instrumentos as ins
 from cuaderno import fechas, generador  # noqa: E402
 from cuaderno.xlsx import Libro  # noqa: E402
 
@@ -365,6 +366,105 @@ class TestOpcionesDelGrupo(BaseCuaderno):
         otro = db.insertar_grupo(1, 1, 1, 1, self.u, "NUEVO")
         s = db.datos_sugeridos_cuaderno(otro, self.u)
         self.assertEqual((s["con_asistencia"], s["con_proyecto"]), (1, 0))
+
+
+class TestInstrumentos(BaseCuaderno):
+    """Lista de cotejo y escala estimativa: la nota sale de los criterios."""
+
+    def usar(self, tipo, *textos, ev=None):
+        ev = ev or self.ev1
+        db.guardar_criterios(ev, tipo, "2026-07-16", "Saber", [(None, t) for t in textos])
+        return [i for i, _ in db.obtener_instrumentos(self.g)[ev]["criterios"]]
+
+    def nota(self, i=0, ev=None):
+        return db.obtener_calificaciones(self.g).get((ev or self.ev1, self.ests[i]))
+
+    def marcar(self, criterios, valores, i=0, ev=None):
+        return db.guardar_marcas(ev or self.ev1, {(c, self.ests[i]): v for c, v in zip(criterios, valores)})
+
+    def test_calculo(self):
+        self.assertEqual(ins.nota(ins.COTEJO, [1, 0, 1, 1, 0], 25), 15)      # Igual que el formato de INATEC
+        self.assertEqual(ins.nota(ins.ESCALA, [8, 8, 8, 8, 10], 50), 42)     # 5 criterios y 50 puntos: es la suma
+        self.assertEqual(ins.nota(ins.ESCALA, [10, 5], 30), 22.5)
+        self.assertEqual(ins.nota(ins.COTEJO, [1, 1, 0], 10), 6.67)
+        self.assertIsNone(ins.nota(ins.COTEJO, [1, None], 10))
+        self.assertIsNone(ins.nota(ins.COTEJO, [], 10))
+        self.assertEqual([ins.NIVELES[ins.nivel(v)][0] for v in range(10, 0, -1)],
+                         ["E", "MB", "MB", "MB", "B", "B", "B", "B", "B", "D"])
+
+    def test_la_nota_se_calcula_y_queda_pendiente_si_falta_un_criterio(self):
+        c = self.usar(ins.COTEJO, "A", "B", "C", "D")
+        self.assertEqual(self.nota(), 35)  # Escribir criterios no toca las notas que ya había
+        self.assertTrue(self.marcar(c, [1, 1, 1, 0]))
+        self.assertEqual((self.nota(), self.nota(1)), (30, 35))
+        self.marcar(c[3:], [None])
+        self.assertIsNone(self.nota())
+        self.marcar(c, [None] * 4)
+        self.assertIsNone(self.nota())
+
+    def test_valores_no_validos_no_guardan_nada(self):
+        c = self.usar(ins.COTEJO, "A", "B")
+        self.assertFalse(self.marcar(c, [1, 2]))
+        self.assertFalse(db.guardar_marcas(self.ev2, {(c[0], self.ests[0]): 1}))  # Criterio de otra evaluación
+        self.assertEqual(db.obtener_instrumentos(self.g)[self.ev1]["marcas"], {})
+        e = self.usar(ins.ESCALA, "A", ev=self.ev2)
+        self.assertFalse(self.marcar(e, [0], ev=self.ev2))
+        self.assertFalse(self.marcar(e, [11], ev=self.ev2))
+
+    def test_cambiar_puntos_o_criterios_recalcula(self):
+        c = self.usar(ins.COTEJO, "A", "B")
+        self.marcar(c, [1, 0])
+        db.guardar_evaluacion(self.u1, "Reto 1", 30, self.ev1)
+        self.assertEqual((self.nota(), self.nota(1)), (15, 35))
+        db.guardar_criterios(self.ev1, ins.COTEJO, None, None, [(c[0], "A corregido")])
+        self.assertEqual(self.nota(), 30)
+        db.guardar_criterios(self.ev1, ins.COTEJO, None, None, [(c[0], "A corregido"), (None, "Nuevo")])
+        self.assertIsNone(self.nota())
+        db.guardar_criterios(self.ev1, ins.ESCALA, None, None, [(c[0], "A corregido")])
+        self.assertEqual(db.obtener_instrumentos(self.g)[self.ev1]["marcas"], {})
+
+    def test_volver_a_mano_conserva_las_notas(self):
+        self.marcar(self.usar(ins.COTEJO, "A", "B"), [1, 0])
+        db.quitar_criterios(self.ev1)
+        self.assertEqual((self.nota(), db.obtener_instrumentos(self.g)), (20, {}))
+
+    def test_copiar_grupo_lleva_los_criterios_sin_lo_marcado(self):
+        self.marcar(self.usar(ins.ESCALA, "A", "B"), [10, 9])
+        n = db.copiar_grupo(self.g, 1, 1, "OTRO", "", "2026-10-06", "2026-11-19", "Martes", {}, True, self.u)
+        copia, = db.obtener_instrumentos(n).values()
+        self.assertEqual((copia["tipo"], copia["saberes"], [t for _, t in copia["criterios"]], copia["marcas"], copia["fecha"]),
+                         (ins.ESCALA, "Saber", ["A", "B"], {}, None))
+        self.assertEqual(self.nota(), 38)
+
+    def test_eliminar_la_evaluacion_elimina_sus_criterios(self):
+        self.marcar(self.usar(ins.COTEJO, "A"), [1])
+        db.eliminar_evaluacion(self.ev1)
+        conn = db.obtener_conexion()
+        self.assertEqual([conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                          for t in ("CriteriosEvaluacion", "MarcasCriterio")], [0, 0])
+        conn.close()
+
+    def test_hojas_del_excel(self):
+        import re
+        import xml.dom.minidom
+        c = self.usar(ins.COTEJO, "Usa <etiquetas> & comillas", "B")
+        e = self.usar(ins.ESCALA, *(f"Criterio {k}" for k in range(10)), ev=self.ev2)
+        self.marcar(c, [1, 0])
+        self.marcar(e, [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], ev=self.ev2)
+        ruta = os.path.join(self.dir, "ins.xlsx")
+        generador.generar(db.obtener_datos_cuaderno(self.g), ruta)
+        lb = Libro(ruta)
+        self.assertNotIn("Proyecto Evaluación UD1", lb.rutas)  # Una opción no trae la otra
+        self.assertEqual((lb.texto("UD1-ACT1", "C2"), lb.texto("UD2-ACT1", "C2")), ("LISTA DE COTEJO", "ESCALA ESTIMATIVA"))
+        detalle = lb.hoja("Calificaciones Detalle").to_xml()
+        self.assertEqual(re.findall(r"<f>('UD[^<]*)</f>", detalle), ["'UD1-ACT1'!I18", "'UD2-ACT1'!AQ18"])
+        fila = lb.hoja("UD2-ACT1").filas[18]["celdas"]
+        self.assertEqual([k for k in range(3, 43) if "<v>" in fila[k]],  # E, MB, MB, MB, B…, D
+                         [3 + 4 * k + j for k, j in enumerate((0, 1, 1, 1, 2, 2, 2, 2, 2, 3))])
+        with zipfile.ZipFile(ruta) as z:
+            for n in z.namelist():
+                if n.endswith((".xml", ".rels")):
+                    xml.dom.minidom.parseString(z.read(n))
 
 
 class TestExcelGenerado(BaseCuaderno):
