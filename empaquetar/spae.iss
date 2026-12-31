@@ -1,6 +1,6 @@
 ; Instalador de SPAE para Windows. Lo compila empaquetar/construir.py
 #ifndef Version
-  #define Version "1.6.1"
+  #define Version "1.7.0"
 #endif
 
 [Setup]

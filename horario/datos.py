@@ -10,7 +10,8 @@ Los datos de un horario: un diccionario que se guarda como texto JSON en la base
     da:          {"1A|3": id_docente}
     horario:     [{sec, asig, doc, dia, ini, largo, fija}]
 Opcionales (EXTRAS):
-    turno:       "" o uno de TURNOS; cada turno es un horario aparte
+    turno:       "" o el nombre que use la escuela; cada turno es un horario aparte
+    grados, letras:  las secciones que se ofrecen: [del, al] grado y cuántas letras
     con_guia, guias:  {"1A": id_docente}, quien da Habilidades para la Vida en cada sección
     con_inspectoria:  lo que a un docente le falta para su máximo se cuenta como inspectoría
 """
@@ -23,11 +24,12 @@ from horario.motor import PARTIBLE, SEGUIDOS, SENCILLA, Motor, repartir
 
 CLASE = "Clase"
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"]
-GRADOS, LETRAS = "123456", "ABCDE"
+LETRAS, MAX_GRADO = "ABCDEFGHIJ", 12
 MODOS = {SEGUIDOS: "90 min seguidos", PARTIBLE: "90 min, se puede partir", SENCILLA: "Siempre 45 min"}
+MODOS_CORTOS = {SEGUIDOS: "90 seguidos", PARTIBLE: "90 o partida", SENCILLA: "Siempre 45"}  # Cuando hay muchos grados
 MAXIMO = 30
-TURNOS = {"Matutino": 7 * 60 + 15, "Vespertino": 12 * 60 + 15}  # A qué hora empieza cada uno, si no se ha escrito
-EXTRAS = {"turno": "", "con_guia": False, "guias": {}, "con_inspectoria": False}
+TURNOS = ["Matutino", "Vespertino"]  # Los que se sugieren: se puede escribir otro
+EXTRAS = {"turno": "", "grados": [1, 6], "letras": 5, "con_guia": False, "guias": {}, "con_inspectoria": False}
 
 
 # ---------------------------------------------------------------------------
@@ -96,14 +98,14 @@ def copiar_semestre(d, nombre, con_docentes=True):
     return n
 
 
-def copiar_turno(d, turno):
-    """El otro turno de la misma escuela: lo mismo, con las horas corridas. Las que no podía cada docente eran del primero."""
+def copiar_turno(d, turno, entradas):
+    """Otro turno de la misma escuela: lo mismo, con las horas corridas. entradas: a qué hora empieza cada tipo de día.
+    Las horas que no podía cada docente eran del primer turno."""
     n = copiar_semestre(d, d["nombre"])
     n["turno"] = turno
-    corre = TURNOS[turno] - minutos(filas_del_dia(d, 0)[0][0])
-    for jornada in n["jornadas"]:
-        jornada["filas"] = [[*(f"{(minutos(h) + corre) // 60}:{(minutos(h) + corre) % 60:02d}" for h in (a, b)), t]
-                            for a, b, t in jornada["filas"]]
+    for jornada, entra in zip(n["jornadas"], entradas):
+        corre = minutos(entra) - minutos(jornada["filas"][0][0])
+        jornada["filas"] = [[hora(minutos(a) + corre), hora(minutos(b) + corre), t] for a, b, t in jornada["filas"]]
     for x in n["docentes"]:
         x["no"] = []
     return n
@@ -117,6 +119,20 @@ def minutos(texto):
     """'7:15' -> 435, o None."""
     m = re.fullmatch(r"\s*(\d{1,2})[:.](\d{2})\s*", str(texto))
     return int(m[1]) * 60 + int(m[2]) if m and int(m[1]) < 24 and int(m[2]) < 60 else None
+
+
+def hora(m):
+    return f"{m // 60}:{m % 60:02d}"
+
+
+def grado(sec):
+    """'10A' -> '10'"""
+    return sec[:-1]
+
+
+def grados(d):
+    """Los que tienen secciones, en orden."""
+    return sorted({grado(s) for s in d["secciones"]}, key=int)
 
 
 def filas_del_dia(d, dia):
@@ -152,7 +168,7 @@ def por_id(lista):
 
 
 def bloques(asig, sec):
-    return asig["bloques"].get(sec[0], 0)
+    return asig["bloques"].get(grado(sec), 0)
 
 
 def pares(d):
@@ -237,8 +253,7 @@ def revisar(d):
     if mal:
         return mal, avisos
     total, caben = capacidad(d), sum(n // 2 for t in tramos(d) for n in t)
-    grados = sorted({s[0] for s in d["secciones"]})
-    for g in grados:
+    for g in grados(d):
         n = sum(a["bloques"].get(g, 0) for a in d["asignaturas"])
         if not n:
             mal.append(("asignaturas", f"{g}.º grado: faltan los bloques por semana de cada asignatura."))
@@ -448,9 +463,9 @@ def ejemplo():
     """Escuela inventada, para conocer el programa: 16 secciones, un docente por sección y especialistas."""
     d = nuevo("Ejemplo")
     d["escuela"] = "Escuela de Ejemplo"
-    d["secciones"] = [g + l for g, n in zip(GRADOS, (3, 3, 3, 3, 2, 2)) for l in LETRAS[:n]]
+    d["secciones"] = [g + l for g, n in zip("123456", (3, 3, 3, 3, 2, 2)) for l in LETRAS[:n]]
     for a, n in zip(d["asignaturas"], (8, 2, 5, 4, 4, 2, 2, 2, 1)):
-        a["bloques"] = {g: n for g in GRADOS}
+        a["bloques"] = {g: n for g in "123456"}
     nombres = "Ana María|Carlos|Lucía|Mario|Rosa|Pedro|Elena|Jorge|Marta|Luis|Silvia|Raúl|Carmen|Óscar|Julia|Iván".split("|")
     d["docentes"] = [{"id": i, "nombre": f"{n} (ejemplo)", "maximo": MAXIMO, "no": []} for i, n in enumerate(nombres, 1)]
     for i, n in enumerate(("Inglés", "AEP", "TAC", "Apoyo"), 17):

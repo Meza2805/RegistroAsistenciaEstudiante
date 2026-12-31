@@ -92,14 +92,34 @@ class HorarioView(tk.Frame):
             ui.avisar(self, "Copiado: revise los docentes y quién da cada clase")
 
     def otro_turno(self):
-        turno = "Matutino" if self.d["turno"] == "Vespertino" else "Vespertino"
-        if self.puede_salir() and messagebox.askyesno(
-                f"Crear el turno {turno.lower()}", f"Se creará otro horario para el turno {turno.lower()}, con las mismas secciones, "
-                "asignaturas y docentes. Después puede cambiar cualquiera.\n\nLas horas se corren solas: revíselas. ¿Desea continuar?"):
+        if not self.puede_salir():
+            return
+        primeras = [D.minutos(x["filas"][0][0]) for x in self.d["jornadas"]]
+        tarde = primeras[0] >= 12 * 60
+        campos = [("turno", "Nombre del turno *", "texto", D.TURNOS[not tarde], "Ej. Vespertino, Nocturno"),
+                  ("e0", "Hora de entrada *", "texto", D.hora(primeras[0] + (-300 if tarde else 300)), "En formato de 24 horas. Ej. 12:30")]
+        if 1 in self.d["dias"]:
+            dias = " y ".join(D.DIAS[i].lower() for i, x in enumerate(self.d["dias"]) if x)
+            campos.append(("e1", f"Hora de entrada: {dias} *", "texto", D.hora(primeras[1] + (-300 if tarde else 300)), "El día con otro horario"))
+
+        def validar(v):
+            if not v["turno"]:
+                return "Escriba el nombre del turno."
+            if ui.normalizar(v["turno"]) == ui.normalizar(self.d["turno"] or D.TURNOS[tarde]):
+                return "Ese es el turno de este horario: escriba otro nombre."
+            for k, x in zip(("e0", "e1"), self.d["jornadas"]):
+                if k in v and D.minutos(v[k]) is None:
+                    return f"«{v[k]}» no es una hora válida (ej. 12:30)."
+                if k in v and D.minutos(v[k]) + D.minutos(x["filas"][-1][1]) - D.minutos(x["filas"][0][0]) >= 24 * 60:
+                    return "Con esa entrada, las clases pasarían de la medianoche."
+            return None
+        v = ui.pedir(self, "Crear otro turno", campos, validar, "Es otro horario con las mismas secciones, asignaturas y docentes. "
+                                                                "Después puede cambiar cualquiera.")
+        if v:
             if not self.d["turno"]:
-                self.d["turno"] = "Matutino"
+                self.d["turno"] = D.TURNOS[tarde]
                 database.guardar_horario(self.d, self.usuario_id, self.id)
-            self._agregar(D.copiar_turno(self.d, turno), "escuela")
+            self._agregar(D.copiar_turno(self.d, v["turno"], [v["e0"], v.get("e1", v["e0"])]), "escuela")
             ui.avisar(self, "Revise las horas y las secciones de este turno")
 
     def eliminar(self):
@@ -134,7 +154,7 @@ class HorarioView(tk.Frame):
         m.add_command(label="Nuevo horario", command=self.nuevo)
         if self.d:
             m.add_command(label="Copiar para otro semestre", command=self.copiar)
-            m.add_command(label="Crear el otro turno", command=self.otro_turno)
+            m.add_command(label="Crear otro turno", command=self.otro_turno)
         m.add_command(label="Abrir el ejemplo", command=self.ejemplo)
         m.add_separator()
         if self.d:

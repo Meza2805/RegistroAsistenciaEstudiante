@@ -56,22 +56,25 @@ class Escuela(Pagina):
             var.trace_add("write", lambda *_, k=clave, v=var: self._texto(k, v.get().strip()))
         c = tk.Frame(fila, bg="white")
         c.pack(side="left")
-        ui.etiqueta(c, "Turno").pack(fill="x", pady=(0, 3))
-        turno = ttk.Combobox(c, values=["(uno solo)", *D.TURNOS], state="readonly", width=13)
-        turno.set(self.d["turno"] or "(uno solo)")
+        ui.etiqueta(c, "Turno (si hay varios)").pack(fill="x", pady=(0, 3))
+        self.turno = tk.StringVar(self, self.d["turno"])
+        turno = ttk.Combobox(c, textvariable=self.turno, values=D.TURNOS, width=13)
         turno.pack(ipady=4)
-        turno.bind("<<ComboboxSelected>>", lambda e: (turno.selection_clear(), self._texto("turno", turno.get() if turno.get() in D.TURNOS else "")))
+        self.turno.trace_add("write", lambda *_: self._texto("turno", self.turno.get().strip()))
 
         ui.etiqueta(f, "Secciones", font=(tema.FUENTE, 12, "bold")).pack(fill="x", pady=(18, 4))
-        rejilla = tk.Frame(f, bg="white")
-        rejilla.pack(anchor="w")
-        self.vars = {}
-        for i, g in enumerate(D.GRADOS):
-            ui.etiqueta(rejilla, f"{g}.º grado").grid(row=i // 2, column=(i % 2) * 7, sticky="w", padx=(0 if i % 2 == 0 else 40, 10))
-            for j, l in enumerate(D.LETRAS, 1):
-                v = self.vars[g + l] = tk.BooleanVar(self, g + l in self.d["secciones"])
-                ui.casilla(rejilla, l, v).grid(row=i // 2, column=(i % 2) * 7 + j, padx=4)
-                v.trace_add("write", lambda *_: self._secciones())
+        c = tk.Frame(f, bg="white")
+        c.pack(anchor="w", pady=(0, 6))
+        self.limites = []
+        for texto, valores in (("Grados: del", range(1, D.MAX_GRADO + 1)), ("al", range(1, D.MAX_GRADO + 1)), ("Secciones: hasta la", D.LETRAS)):
+            tk.Label(c, text=texto, bg="white", fg=tema.GRIS, font=(tema.FUENTE, 10)).pack(side="left", padx=(0, 6))
+            w = ttk.Combobox(c, values=list(valores), state="readonly", width=3)
+            w.pack(side="left", padx=(0, 14))
+            w.bind("<<ComboboxSelected>>", lambda e: self._limites())
+            self.limites.append(w)
+        self.rejilla = tk.Frame(f, bg="white")
+        self.rejilla.pack(anchor="w")
+        self._pintar_secciones()
         self.lbl_secciones = ui.ayuda(f, "")
         self.lbl_secciones.pack(fill="x", pady=(4, 0))
 
@@ -106,6 +109,35 @@ class Escuela(Pagina):
         if clave != "nombre" or texto:
             self.d[clave] = texto
             self.app.cambio()
+
+    def _pintar_secciones(self):
+        (del_, al), n = self.d["grados"], self.d["letras"]
+        for w, x in zip(self.limites, (del_, al, D.LETRAS[n - 1])):
+            w.set(x)
+            w.selection_clear()
+        for w in self.rejilla.winfo_children():
+            w.destroy()
+        self.vars = {}
+        lados = 2 if n <= 5 else 1  # Con más letras no caben dos grados por fila
+        for i, g in enumerate(map(str, range(del_, al + 1))):
+            fila, col = i // lados, i % lados * 7
+            ui.etiqueta(self.rejilla, f"{g}.º grado").grid(row=fila, column=col, sticky="w", padx=(40 if col else 0, 10))
+            for j, l in enumerate(D.LETRAS[:n], 1):
+                v = self.vars[g + l] = tk.BooleanVar(self, g + l in self.d["secciones"])
+                ui.casilla(self.rejilla, l, v).grid(row=fila, column=col + j, padx=4)
+                v.trace_add("write", lambda *_: self._secciones())
+
+    def _limites(self):
+        """Las secciones ya marcadas no se quitan solas: primero hay que desmarcarlas."""
+        a, b, n = int(self.limites[0].get()), int(self.limites[1].get()), D.LETRAS.index(self.limites[2].get()) + 1
+        a, b = min(a, b), max(a, b)
+        fuera = [s for s in self.d["secciones"] if not a <= int(D.grado(s)) <= b or s[-1] not in D.LETRAS[:n]]
+        if fuera:
+            messagebox.showwarning("Hay secciones marcadas", f"Primero desmarque {', '.join(fuera[:8])}{'…' if len(fuera) > 8 else ''}.")
+        else:
+            self.d.update(grados=[a, b], letras=n)
+            self.app.cambio()
+        self._pintar_secciones()
 
     def _secciones(self):
         self.d["secciones"] = [s for s, v in self.vars.items() if v.get()]
@@ -221,7 +253,9 @@ class Asignaturas(Pagina):
     def pintar(self):
         for w in self.f.winfo_children():
             w.destroy()
-        self.grados = sorted({s[0] for s in self.d["secciones"]}) or list(D.GRADOS)
+        self.grados = D.grados(self.d) or [str(g) for g in range(self.d["grados"][0], self.d["grados"][1] + 1)]
+        muchos = len(self.grados) > 6  # Para que quepan todos: nombres cortos y casillas más angostas
+        self.modos = D.MODOS_CORTOS if muchos else D.MODOS
         self.f.columnconfigure(0, weight=1)
         for c, t in enumerate(["Asignatura", "Duración"] + [f"{g}.º" for g in self.grados]):
             tk.Label(self.f, text=t, bg=CABECERA, fg=tema.GRIS, font=(tema.FUENTE, 9, "bold"), anchor="w" if c < 2 else "center",
@@ -229,18 +263,18 @@ class Asignaturas(Pagina):
         tk.Label(self.f, bg=CABECERA, pady=7).grid(row=0, column=99, sticky="nsew")
         self.campos = {}
         for i, a in enumerate(self.d["asignaturas"], 1):
-            tk.Button(self.f, text=f"{a['nombre']}" + (f"  ({a['corto']})" if a["corto"] != a["nombre"] else ""), bg="white", fg=tema.TINTA,
+            tk.Button(self.f, text=a["corto"] if muchos else a["nombre"] + (f"  ({a['corto']})" if a["corto"] != a["nombre"] else ""), bg="white", fg=tema.TINTA,
                       font=(tema.FUENTE, 10), relief="flat", bd=0, anchor="w", cursor="hand2", activebackground=tema.ELEGIDO,
                       padx=8, command=lambda a=a: self.editar(a)).grid(row=i, column=0, sticky="ew", pady=2)
-            modo = ttk.Combobox(self.f, values=list(D.MODOS.values()), state="readonly", width=24)
-            modo.set(D.MODOS[a["modo"]])
+            modo = ttk.Combobox(self.f, values=list(self.modos.values()), state="readonly", width=13 if muchos else 24)
+            modo.set(self.modos[a["modo"]])
             modo.grid(row=i, column=1, padx=(0, 10), pady=3)
             modo.bind("<<ComboboxSelected>>", lambda e, a=a: self._modo(a, e.widget))
             for c, g in enumerate(self.grados, 2):
                 n = a["bloques"].get(g, 0)
                 v = tk.StringVar(self, str(n) if n else "")
-                ent = ui.entrada(self.f, textvariable=v, width=4, justify="center", font=(tema.FUENTE, 11), bd=4)
-                ent.grid(row=i, column=c, padx=3)
+                ent = ui.entrada(self.f, textvariable=v, width=3 if muchos else 4, justify="center", font=(tema.FUENTE, 11), bd=4)
+                ent.grid(row=i, column=c, padx=2 if muchos else 3)
                 self.campos[a["id"], g] = v, ent
                 v.trace_add("write", lambda *_, a=a, g=g: self._bloques(a, g))
                 ent.bind("<Down>", lambda e, i=i, g=g: self._ir(i, g))
@@ -249,13 +283,13 @@ class Asignaturas(Pagina):
             tk.Button(self.f, text="✕", bg="white", fg=tema.GRIS, relief="flat", bd=0, cursor="hand2", activebackground="white",
                       activeforeground=tema.PELIGRO, command=lambda a=a: self.eliminar(a)).grid(row=i, column=99, padx=6)
         n = len(self.d["asignaturas"]) + 1
-        ui.etiqueta(self.f, f"Total, de {D.capacidad(self.d)} bloques", font=(tema.FUENTE, 10, "bold")).grid(row=n, column=0, sticky="w", padx=8, pady=8)
+        ui.etiqueta(self.f, f"Total, de {D.capacidad(self.d)}" + ("" if muchos else " bloques"), font=(tema.FUENTE, 10, "bold")).grid(row=n, column=0, sticky="w", padx=8, pady=8)
         self.totales = {}
         for c, g in enumerate(self.grados, 2):
             self.totales[g] = tk.Label(self.f, bg="white", font=(tema.FUENTE, 11, "bold"))
             self.totales[g].grid(row=n, column=c)
         if len(self.grados) > 1:
-            ui.Boton(self.f, f"Copiar {self.grados[0]}.º a los demás grados", self.copiar, padx=10, pady=5).grid(row=n, column=1, sticky="w")
+            ui.Boton(self.f, f"Copiar {self.grados[0]}.º a todos" if muchos else f"Copiar {self.grados[0]}.º a los demás grados", self.copiar, padx=10, pady=5).grid(row=n, column=1, sticky="w")
         self.sumar()
 
     def _ir(self, i, g):
@@ -277,7 +311,7 @@ class Asignaturas(Pagina):
 
     def _modo(self, a, w):
         w.selection_clear()
-        a["modo"] = next(k for k, v in D.MODOS.items() if v == w.get())
+        a["modo"] = next(k for k, v in self.modos.items() if v == w.get())
         self.app.cambio()
 
     def sumar(self):

@@ -155,12 +155,28 @@ class TestDatos(unittest.TestCase):
         self.assertNotIn("1A|1", self.d["da"])
 
     def test_turnos(self):
-        t = D.copiar_turno(self.d, "Vespertino")
-        self.assertEqual((D.titulo(t), D.horas(t, 0)[0], D.horas(t, 0)[-1]), ("Ejemplo · Vespertino", ("12:15", "13:00"), ("16:15", "17:00")))
+        t = D.copiar_turno(self.d, "Vespertino", ["12:30", "12:15"])
+        self.assertEqual((D.titulo(t), D.horas(t, 0)[0], D.horas(t, 0)[-1]), ("Ejemplo · Vespertino", ("12:30", "13:15"), ("16:30", "17:15")))
         self.assertEqual([f[:2] for f in D.filas_del_dia(t, 2) if f[2] != D.CLASE], [["12:15", "13:00"], ["15:00", "15:15"]])
         self.assertEqual((t["secciones"], len(t["docentes"]), t["da"], t["guias"]), (self.d["secciones"], 20, {}, {}))
         self.assertIsNone(D.error_jornada(t["jornadas"][1]["filas"]))
-        self.assertEqual(D.copiar_turno(t, "Matutino")["jornadas"], self.d["jornadas"])
+        self.assertEqual(D.copiar_turno(t, "Matutino", ["7:15", "7:15"])["jornadas"], self.d["jornadas"])
+
+    def test_secundaria(self):
+        """Grados de dos cifras: se ordenan como números y cada uno toma sus bloques."""
+        d = D.nuevo("Secundaria")
+        d.update(grados=[7, 11], letras=7, secciones=["9A", "10A", "10G", "11B"])
+        self.assertEqual(D.grados(d), ["9", "10", "11"])
+        d["asignaturas"] = d["asignaturas"][:2]
+        for a, n in zip(d["asignaturas"], (4, 2)):
+            a["bloques"] = {"9": n, "10": n + 1, "11": n, "1": 9}
+            d["docentes"].append({"id": a["id"], "nombre": a["corto"], "maximo": 30, "no": []})
+            d["da"].update({f"{s}|{a['id']}": a["id"] for s in d["secciones"]})
+        self.assertEqual((D.carga(d), D.revisar(d)[0]), ({1: 18, 2: 10}, []))
+        m = D.preparar(d, 1)
+        self.assertTrue(m.resolver(20))
+        d["horario"] = D.resultado(d, m)
+        self.assertEqual((D.choques(d), sum(h["largo"] for h in d["horario"] if h["sec"] == "10G")), ([], 8))
 
     def test_guia_e_inspectoria(self):
         self.assertEqual(D.poner_guia(self.d, "1B", 1), "1A")
